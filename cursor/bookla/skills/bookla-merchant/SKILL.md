@@ -42,6 +42,10 @@ The `bookla` MCP server connects the agent to the user's Bookla merchant account
 - Money: `get_payments`, `list_refunds`, and `get_monthly_report` for the monthly accounting report.
 - Who changed what: `get_activity`.
 
+### Website keys
+
+- A website or booking widget needs a website key: call `list_client_api_keys` and reuse a key if there is one, otherwise confirm and call `create_client_api_key`. `delete_client_api_key` breaks every website that uses the key.
+
 ## Presenting results
 
 - Show times in the company's time zone and say which zone it is.
