@@ -39,8 +39,8 @@ Find where the flow goes: the page or component the user named, or ask. Keep the
 
 The flow needs three values: the **region** (`eu` or `us`), the **company ID** and the **website key**.
 
-- **Env file.** Region, company ID and key go in the project's env file, under the names in `references/api-basics.md` ("The website key"): `BOOKLA_REGION`, `BOOKLA_COMPANY_ID` and `BOOKLA_API_KEY`, with the framework's public prefix (`VITE_`, `NEXT_PUBLIC_`, `PUBLIC_`). Add the names without values to `.env.example`. Check that `.gitignore` covers the env file, and create `.gitignore` if the project has none.
-- **Plain HTML** has no build step to read an env file. Add a small script, `write-config.mjs`, run as `node --env-file=.env write-config.mjs`. It writes `config.js`, next to the page's scripts, as `export default { region, companyId, apiKey }`. Add `config.js` to `.gitignore`. Load it with `await import("./config.js")` in a `try`, and show "Booking is not available" when it is missing, so the section is never blank. Tell the user to run the script before serving, and in the deploy's build step: a site deployed from git has no `config.js` otherwise. On the host there is no `.env` (Node stops when `--env-file` names a missing file): set the three variables in the host's settings and run `node write-config.mjs` there, without `--env-file`. Modules do not load from `file://`: serve the folder (`npx serve`, `python3 -m http.server`).
+- **Env file.** Region, company ID and key go in the project's env file, under the names in `references/api-basics.md` ("The website key"): `BOOKLA_REGION`, `BOOKLA_COMPANY_ID` and `BOOKLA_API_KEY`, with the framework's public prefix (`VITE_`, `NEXT_PUBLIC_`, `PUBLIC_`). Add the names without values to `.env.example`. Check that `.gitignore` covers the env file, and create `.gitignore` if the project has none. `.gitignore` does nothing for a file git already tracks: if `git ls-files` lists the env file, run `git rm --cached` on it too.
+- **Plain HTML** has no build step to read an env file. Add a small script, `write-config.mjs`, run as `node --env-file=.env write-config.mjs`. It writes `config.js`, next to the page's scripts, as `export default { region, companyId, apiKey }`. Add `config.js` to `.gitignore` (and `git rm --cached` it if git tracks it). Load it with `await import("./config.js")` in a `try`, and show "Booking is not available" when it is missing, so the section is never blank. Tell the user to run the script before serving, and in the deploy's build step: a site deployed from git has no `config.js` otherwise. On the host there is no `.env` (Node stops when `--env-file` names a missing file): set the three variables in the host's settings and run `node write-config.mjs` there, without `--env-file`. Modules do not load from `file://`: serve the folder (`npx serve`, `python3 -m http.server`).
 - **With the Bookla merchant connector** (tools such as `list_companies` and `list_services`): find the company with `list_companies`, and ask which one if there are several. If the env file has no key, call `list_client_api_keys` and reuse a key. Only when there is none, and after the user agrees, call `create_client_api_key`. Write the value into the env file yourself, and do not repeat it in the chat.
 - **Without the connector**, ask the user for the company ID and region. Ask them to put the website key in the env file themselves. Bookla's dashboard cannot make website keys yet: a key from its API keys page, the "Client access" preset included, is a standard key and must never go in a site (rule 7). If they have no website key, suggest connecting the Bookla merchant connector, which can make one. Step 8 checks the key's kind.
 - If every call answers `401`, check the region first: a key works only in its own region.
@@ -49,7 +49,7 @@ The flow needs three values: the **region** (`eu` or `us`), the **company ID** a
 
 Read the company's services: with the connector (`list_services`), or with the client and the env file (step 8 has a script). Note, for each one: `type`, `settings.bookingPolicy`, `settings.currency`, `settings.duration` and `timeInterval`, the resources, and the `tickets`. Show the user the list.
 
-For a `flexible` service, find the lengths it sells: its price rules set them (`minDuration` to `maxDuration`), and a website key cannot read them. With the connector, read them with `list_price_rules`; otherwise ask the user. Write the lengths into the site.
+For a `flexible` service, find the lengths it sells: its price rules set them (multiples of a rule's `duration`, between its `minDuration` and `maxDuration`; `timeInterval` is only the grid of start times), and a website key cannot read them. With the connector, read them with `list_price_rules`; otherwise ask the user. Write the lengths into the site.
 
 Build for the types and policies that exist, not for all five. If the user named one service, build for that one: the flow books it with no service step and needs only its type's choices. Build a list of services, and the other types, only when the user asks for them ("all our services" does). Read `references/services-and-availability.md` now.
 
@@ -82,7 +82,7 @@ One step at a time, with a summary of the choices so far and a way back to each 
    | `type` | The customer chooses | The times request sends | The booking sends |
    |---|---|---|---|
    | `fixed` | nothing | nothing extra | `spots: 1` |
-   | `flexible` | a length it sells (step 3), in steps of `settings.timeInterval` | `duration` | `duration`, `spots: 1` |
+   | `flexible` | a length it sells (step 3), in steps of the price rule's `duration` | `duration` | `duration`, `spots: 1` |
    | `group` | places, from 1; once a time is chosen, at most its `spotsAvailable` | `spots` | `spots` |
    | `ticket` | a quantity per ticket type | the non-zero `tickets` | `tickets`, `spots` = their total |
    | `days` | check-in and check-out (or nights) | the whole stay as the window | `duration` `P<nights>D`, `spots: 1` |
@@ -125,7 +125,8 @@ The page shows the booking in the company's zone, with its status in words. **Ca
 
    ```bash
    node --env-file=.env --input-type=module -e '
-   const { createBooklaClient, dayRangeInZone, formatInZone } = await import("<skill folder>/assets/bookla-client.js");
+   const src = (await import("node:fs")).readFileSync("<skill folder>/assets/bookla-client.js"); // a data URL loads it as a module on any Node version
+   const { createBooklaClient, dayRangeInZone, formatInZone } = await import("data:text/javascript;base64," + src.toString("base64"));
    const env = (name) => ["", "VITE_", "NEXT_PUBLIC_", "PUBLIC_"].map((p) => process.env[p + name]).find(Boolean);
    const bookla = createBooklaClient({ region: env("BOOKLA_REGION"), apiKey: env("BOOKLA_API_KEY"), companyId: env("BOOKLA_COMPANY_ID") });
    const services = await bookla.services.list();
@@ -150,23 +151,24 @@ The page shows the booking in the company's zone, with its status in words. **Ca
    Anything but a website key must come out of the project before it is deployed (rule 7).
 3. **Type-check or build the project** with its own command (`npm run build`, `tsc --noEmit`). It must pass as it did before.
 4. **Run the page and walk the flow up to the book button**: service, choices, date, time, details. Use a browser tool if you have one. Otherwise, start the dev server and ask the user to click through. Check the times show the company's zone and the prices match the API's.
-5. **Ask before creating a real booking** (rule 9). If the user agrees, book a free or test-mode service and show the outcome. Then cancel it on the manage page, or with `bookla.guestBooking.cancel(accessToken)`, and check its status is `cancelled`.
-6. **Check that the key stays out of git, and that no other credential is in client code.** The website key ends up in the built files by design (rule 7), but not in the repository. This prints the files that hold it, never the key, including new files git would pick up; outside a git repository it searches the files `.gitignore` does not exclude. The key goes to git on its standard input, never on a command line:
+5. **Ask before creating a real booking** (rule 9). If the user agrees, book a free or test-mode service and show the outcome. Then cancel it on the manage page, or with `bookla.guestBooking.cancel(accessToken)` in a script that loads the client as in 8.1, and check its status is `cancelled`.
+6. **Check that the key stays out of git, and that no other credential is in client code.** The website key ends up in the built files by design (rule 7), but not in the repository. This prints the files that hold it, never the key: the files git tracks (even ones `.gitignore` lists) and the new files git would pick up; outside a git repository, the files `.gitignore` does not exclude. The key goes to git on its standard input, never on a command line:
 
    ```bash
    node --env-file=.env -e '
    const key = Object.entries(process.env).find(([n]) => n.endsWith("BOOKLA_API_KEY"))?.[1];
    if (!key) throw new Error("no BOOKLA_API_KEY in the env file");
    const grep = (...args) => require("node:child_process").spawnSync("git", ["grep", ...args, "-l", "-F", "-f", "-"], { input: key, encoding: "utf8" });
-   let r = grep("--untracked");
-   if (r.status === 128) r = grep("--no-index", "--exclude-standard"); // not a git repository
-   if (r.status !== 0 && r.status !== 1) throw new Error(`git grep failed: ${r.stderr || r.error}`);
-   console.log(r.status === 0 ? r.stdout.trim() : "The key is in no file git would pick up.");'
+   let runs = [grep(), grep("--untracked")]; // tracked files, then new files git would pick up
+   if (runs[0].status === 128) runs = [grep("--no-index", "--exclude-standard")]; // not a git repository
+   for (const r of runs) if (r.status !== 0 && r.status !== 1) throw new Error(`git grep failed: ${r.stderr || r.error}`);
+   const files = [...new Set(runs.flatMap((r) => r.stdout.split("\n").filter(Boolean)))];
+   console.log(files.length ? files.join("\n") : "The key is in no file git tracks or would pick up.");'
    ```
 
    Use the project's env file: `--env-file=.env.local` in Next.js, in this script and the ones above.
 
-   Any file listed must be added to `.gitignore`. Then check that client code holds no standard key, backend key or access token.
+   Any file listed must be added to `.gitignore`; one git already tracks must also be removed with `git rm --cached`. Git's history still holds the key then: if the repository is shared or public, make a new key and replace it. Then check that client code holds no standard key, backend key or access token.
 
 Finish with a short report: what was added and where, the env values the user must set, the return addresses for the payment settings, and what was verified and what was not.
 

@@ -108,6 +108,34 @@ function msOf(duration: unknown): number {
   }
 }
 
+/**
+ * The length a length option names, or NaN: an ISO 8601 value (`PT90M`), a number of minutes
+ * (`90`), or words such as "1 h 30 min", "1½ hours", "90 min" or "2 hours".
+ */
+function lengthOfText(text: string): number {
+  const s = text.trim();
+  const iso = msOf(s);
+  if (Number.isFinite(iso)) return iso;
+  if (/^\d+$/.test(s)) return Number(s) * 60_000;
+  const hm = /(\d+)\s*h\s*(\d{1,2})(?!\d)/i.exec(s);
+  if (hm) return (Number(hm[1]) * 60 + Number(hm[2])) * 60_000;
+  const h = /(\d+(?:[.,]\d+)?½?|½)\s*(?:h|hr|hrs|hour|hours)(?![a-z])/i.exec(s);
+  const m = /(\d+)\s*(?:m|min|mins|minute|minutes)(?![a-z])/i.exec(s);
+  if (!h && !m) return NaN;
+  const hours = h ? Number(h[1].replace(",", ".").replace("½", ".5")) : 0;
+  return (hours * 60 + (m ? Number(m[1]) : 0)) * 60_000;
+}
+
+/**
+ * Whether a status text says the booking IS confirmed: "Confirmed", "Your booking is confirmed",
+ * "has been confirmed"; not "will be confirmed", "not yet confirmed", "unconfirmed" or "awaiting
+ * confirmation".
+ */
+function saysConfirmed(text: string | null): boolean {
+  const s = text ?? "";
+  return /\bconfirmed\b/i.test(s) && !/\b(not|be|yet|once|when|until|will|awaiting|pending|if|unless)\b[^.!?]*\bconfirmed\b/i.test(s);
+}
+
 /** The local hour and minute of a moment in a time zone. */
 function localTime(iso: string, timeZone: string): { hour: number; minute: string; second: string } {
   const parts = Object.fromEntries(
@@ -141,6 +169,9 @@ type Chosen = {
   /** The length the site asked Bookla for after a length was chosen, when not the default (ms). */
   length?: number;
   lengthDone?: boolean;
+  /** When the site asks for the length only later: the option chosen, and the length it reads as (ms, or NaN). */
+  lateLabel?: string;
+  lateLength?: number;
   spots?: number;
   /** The places field is still on screen at the book button: it must then stop at the places left. */
   spotsLate?: boolean;
@@ -170,29 +201,43 @@ async function makeChoices(page: Page, service: Service, chosen: Chosen, seen: W
     await waitFor(page, options.first(), next, "a flexible service needs a length picker (data-testid=duration)");
     const select = (await options.first().evaluate((el) => el.tagName)) === "SELECT";
     // A select's real options (not a placeholder), or the length buttons.
-    const values = select
-      ? await options.first().evaluate((el) => [...(el as HTMLSelectElement).options].filter((o) => !o.disabled && o.value !== "").map((o) => o.value))
-      : [];
-    const count = select ? values.length : await enabled(page, "duration").count();
-    expect(count, "at least two lengths to choose from").toBeGreaterThan(1);
-    const choose = (i: number) => (select ? options.first().selectOption(values[i]) : enabled(page, "duration").nth(i).click());
+    const items: Array<{ value?: string; text: string }> = select
+      ? await options.first().evaluate((el) => [...(el as HTMLSelectElement).options].filter((o) => !o.disabled && o.value !== "").map((o) => ({ value: o.value, text: o.text })))
+      : (await enabled(page, "duration").allTextContents()).map((text) => ({ text }));
+    expect(items.length, "at least two lengths to choose from").toBeGreaterThan(1);
+    const guess = (i: number) => {
+      const fromValue = items[i].value === undefined ? NaN : lengthOfText(items[i].value!);
+      return Number.isFinite(fromValue) ? fromValue : lengthOfText(items[i].text);
+    };
+    // The lengths that read as not the default first, then the unreadable ones, the default last.
+    const rank = (i: number) => (!Number.isFinite(guess(i)) ? 1 : guess(i) === service.defaultLength ? 2 : 0);
+    const order = items.map((_, i) => i).sort((a, b) => rank(a) - rank(b));
+    const choose = (i: number) => (select ? options.first().selectOption(items[i].value!) : enabled(page, "duration").nth(i).click());
     // Each length in turn, until the site asks Bookla for one that is not the service's default
-    // (the skill fetches the dates and times again when the length changes). The booking must
-    // then have that length.
+    // and Bookla answers it (the skill fetches the dates and times again when the length changes).
+    // The booking must then have that length.
     let asked = false;
-    for (let i = 0; i < count && chosen.length === undefined; i++) {
+    for (const i of order) {
       const before = seen.lengths.length;
       await choose(i);
       await expect.poll(() => seen.lengths.length, { timeout: 3_000 }).toBeGreaterThan(before).catch(() => undefined);
-      if (seen.lengths.length > before) {
-        asked = true;
-        if (seen.lengths.at(-1) !== service.defaultLength) chosen.length = seen.lengths.at(-1);
+      const sent = seen.lengths.slice(before);
+      if (!sent.length) continue;
+      asked = true;
+      const last = sent.at(-1)!;
+      await expect.poll(() => last.status, { timeout: 30_000 }).toBeDefined().catch(() => undefined);
+      if (last.status === 200 && last.ms !== service.defaultLength) {
+        chosen.length = last.ms;
+        break;
       }
     }
     if (chosen.length === undefined) {
-      expect(asked, "every length chosen asked Bookla for the service's default length").toBe(false);
-      // The site asks for the length only later: take the second one, and check the booking against the times.
-      await choose(1);
+      expect(asked, "every length chosen asked Bookla for the service's default length, or was refused").toBe(false);
+      // The site asks for the length only later, with the dates or the times: choose the length
+      // that reads as not the default. The booking must then not have the default (checked at the end).
+      await choose(order[0]);
+      chosen.lateLabel = items[order[0]].text.trim();
+      chosen.lateLength = guess(order[0]);
     }
     chosen.lengthDone = true;
   }
@@ -252,14 +297,25 @@ async function pickSlot(page: Page, service: Service, chosen: Chosen, seen: Watc
     ["time", enabled(page, "time")],
   ];
   const next = enabled(page, "next").first();
+  const choiceMade = () =>
+    service.type === "flexible" ? Boolean(chosen.lengthDone)
+    : service.type === "group" ? chosen.spots !== undefined
+    : service.type === "ticket" ? chosen.tickets !== undefined
+    : service.type === "days" ? chosen.nights !== undefined
+    : true;
   for (const [i, [step, own]] of steps.entries()) {
     let any = own.first();
     for (const [, later] of steps.slice(i + 1)) any = any.or(later.first());
     if (isStay && step !== "service") any = any.or(after(page));
     if (step === "service" && typeHook) any = any.or(typeHook);
-    for (let tries = 0; tries < 4; tries++) {
+    for (let tries = 0; tries < 6; tries++) {
       await expect(any.or(next).first(), `waiting for the ${step} step, a later one or "next"`).toBeVisible();
       if (await any.first().isVisible()) break;
+      // The type's choice on a step of its own, one "next" away (a wizard): make it before moving on.
+      if (typeHook && !choiceMade() && (await typeHook.isVisible())) {
+        await makeChoices(page, service, chosen, seen);
+        continue;
+      }
       await next.click();
     }
     await expect(any.first(), `waiting for the ${step} step or a later one`).toBeVisible();
@@ -289,8 +345,35 @@ async function pickSlot(page: Page, service: Service, chosen: Chosen, seen: Watc
   }
 }
 
-/** Fills the details (and the places field, if it comes late) and clicks "next" until the book button shows. */
-async function reachBook(page: Page, service: Service, chosen: Chosen, seen: Watched): Promise<void> {
+/**
+ * Types the case's code and applies it, and checks the answer: a valid code must apply with no
+ * error shown, an invalid one must show code-error. Returns the code check's price for a valid code.
+ */
+async function applyCode(page: Page, kase: Case, seen: Watched): Promise<number | undefined> {
+  const code = kase.code === "valid" ? validCode : env.badCode;
+  await shown(page, "code").fill(code);
+  await shown(page, "code-apply").click();
+  await expect.poll(() => seen.codeChecks.some((c) => c.code === code), "the code is checked through the API").toBe(true);
+  const check = seen.codeChecks.filter((c) => c.code === code).at(-1)!;
+  if (kase.code === "valid") {
+    expect(check.answer?.canApply, `the code check: ${check.text}`).toBe(true);
+    await expect(page.getByTestId("code-error").filter({ visible: true })).toHaveCount(0);
+    return check.answer!.price;
+  }
+  // An invalid code shows an error, stays in the field while booking, and is never sent.
+  expect(check.answer?.canApply, `the code check: ${check.text}`).toBe(false);
+  await expect(shown(page, "code-error"), "an invalid code shows an error (data-testid=code-error)").toBeVisible();
+  return undefined;
+}
+
+/**
+ * Fills the details (and the places field, if it comes late), applies the case's code where its
+ * field first shows (an extras step may come before the details), and clicks "next" until the
+ * book button shows. Returns the valid code's price.
+ */
+async function reachBook(page: Page, service: Service, chosen: Chosen, seen: Watched, kase: Case): Promise<number | undefined> {
+  let codeApplied = false;
+  let codePrice: number | undefined;
   const email = shown(page, "email");
   const book = shown(page, "book");
   const next = enabled(page, "next").first();
@@ -312,6 +395,10 @@ async function reachBook(page: Page, service: Service, chosen: Chosen, seen: Wat
     }
     const terms = shown(page, "terms");
     if (await terms.isVisible()) await terms.check();
+    if (kase.code && !codeApplied && (await shown(page, "code").isVisible())) {
+      codePrice = await applyCode(page, kase, seen);
+      codeApplied = true;
+    }
     if (service.type === "group" && chosen.spots === undefined && (await shown(page, "spots").isVisible())) await makeChoices(page, service, chosen, seen);
     if (await book.isVisible()) break;
     if (await next.isVisible()) await next.click();
@@ -324,6 +411,11 @@ async function reachBook(page: Page, service: Service, chosen: Chosen, seen: Wat
     chosen.spotsLate = await field.isVisible();
     chosen.spotsMax = chosen.spotsLate ? await maxOf(field) : null;
   }
+  if (kase.code && !codeApplied) {
+    await expect(shown(page, "code"), "no code field (data-testid=code)").toBeVisible();
+    codePrice = await applyCode(page, kase, seen);
+  }
+  return codePrice;
 }
 
 /** The access token from the manage link: a fragment, a `token` query value or the last path part. */
@@ -380,8 +472,8 @@ async function watchApi(page: Page) {
     times: [] as Seen[],
     codeChecks: [] as Array<Seen & { code: string }>,
     creates: [] as Seen[],
-    /** The length (ms) of every dates or times request that sent one, in order. */
-    lengths: [] as number[],
+    /** The length (ms) of every dates or times request that sent one, recorded when sent, with its answer's status. */
+    lengths: [] as Array<{ ms: number; status?: number }>,
   };
   let markCreated: (created: Seen) => void = () => {};
   const created = new Promise<Seen>((resolve) => (markCreated = resolve));
@@ -400,23 +492,26 @@ async function watchApi(page: Page) {
         : /^\/client\/companies\/[^/]+\/services\/[^/]+\/dates$/.test(path) ? "dates"
         : undefined;
       if (!toFake && !kind) return route.fallback();
+      let body: Json | undefined;
+      try {
+        body = kind ? request.postDataJSON() : undefined;
+      } catch {
+        body = undefined;
+      }
+      // A length is recorded when it is asked for, so a slow answer still counts as asked.
+      const length = (kind === "times" || kind === "dates") && body?.duration ? { ms: msOf(body.duration), status: undefined as number | undefined } : undefined;
+      if (length) seen.lengths.push(length);
       const response = await route.fetch(toFake ? { url: `${env.baseUrl}${path}${url.search}` } : undefined);
       const text = await response.text();
+      if (length) length.status = response.status();
       if (kind) {
-        let body: Json | undefined;
         let answer: Json | undefined;
-        try {
-          body = request.postDataJSON();
-        } catch {
-          body = undefined;
-        }
         try {
           answer = JSON.parse(text);
         } catch {
           answer = undefined;
         }
         const entry: Seen = { body, status: response.status(), answer, text };
-        if ((kind === "times" || kind === "dates") && body?.duration) seen.lengths.push(msOf(body.duration));
         if (kind === "times") seen.times.push(entry);
         if (kind === "code") seen.codeChecks.push({ ...entry, code: decodeURIComponent(path.split("/")[3]) });
         if (kind === "create") {
@@ -456,41 +551,38 @@ for (const kase of cases) {
       defaultLength: msOf(listed!.settings?.duration),
     };
     const { type } = service;
+    if (type === "flexible") expect(Number.isFinite(service.defaultLength), "a flexible service needs settings.duration, its default length").toBe(true);
     const currency = listed!.settings?.currency;
     const { seen, created } = await watchApi(page);
     const chosen: Chosen = {};
 
     await page.goto("./");
     await pickSlot(page, service, chosen, seen);
-    await reachBook(page, service, chosen, seen);
-
-    let codePrice: number | undefined;
-    if (kase.code) {
-      const field = shown(page, "code");
-      await expect(field, "no code field (data-testid=code)").toBeVisible();
-      const code = kase.code === "valid" ? validCode : env.badCode;
-      await field.fill(code);
-      await shown(page, "code-apply").click();
-      await expect.poll(() => seen.codeChecks.some((c) => c.code === code), "the code is checked through the API").toBe(true);
-      const check = seen.codeChecks.filter((c) => c.code === code).at(-1)!;
-      if (kase.code === "valid") {
-        // The valid code changes the shown price to the API's, and is sent with the booking.
-        expect(check.answer?.canApply, `the code check: ${check.text}`).toBe(true);
-        codePrice = check.answer!.price;
-        await expect(page.getByTestId("code-error").filter({ visible: true })).toHaveCount(0);
-        const price = shown(page, "price");
-        await expect(price, "a code case needs the total price shown (data-testid=price)").toBeVisible();
-        await expect.poll(async () => samePrice((await price.textContent()) ?? "", codePrice!, currency), "the shown price is the code check's").toBe(true);
-      } else {
-        // An invalid code shows an error, stays in the field while booking, and is never sent.
-        expect(check.answer?.canApply, `the code check: ${check.text}`).toBe(false);
-        await expect(shown(page, "code-error"), "an invalid code shows an error (data-testid=code-error)").toBeVisible();
-      }
+    const codePrice = await reachBook(page, service, chosen, seen, kase);
+    if (kase.code === "valid") {
+      // The valid code changes the shown price to the API's.
+      const price = shown(page, "price");
+      await expect(price, "a code case needs the total price shown (data-testid=price)").toBeVisible();
+      await expect.poll(async () => samePrice((await price.textContent()) ?? "", codePrice!, currency), "the shown price is the code check's").toBe(true);
     }
     const priceShown = (await shown(page, "price").isVisible()) ? await shown(page, "price").textContent() : null;
 
     const confirmation = page.getByTestId("confirmation").filter({ visible: true }).first();
     await shown(page, "book").click();
+    if (kase.code === "invalid") {
+      // Rule 5 lets a page refuse to book while a refused code is in the field ("apply or clear
+      // it"): then clear it, as a customer would, and book again. Every create is still checked
+      // for the code below.
+      const went = await Promise.race([
+        created.then(() => true),
+        confirmation.waitFor({ timeout: 5_000 }).then(() => true, () => false),
+      ]);
+      const field = shown(page, "code");
+      if (!went && (await field.isVisible()) && (await field.inputValue())) {
+        await field.fill("");
+        await shown(page, "book").click();
+      }
+    }
     const answer = await Promise.race([
       created,
       confirmation.waitFor({ timeout: 20_000 }).then(
@@ -521,7 +613,15 @@ for (const kase of cases) {
     let href: string | null = null;
     if (!kase.payment || paidOffline) {
       await expect(confirmation).toBeVisible({ timeout: 45_000 });
-      await expect(confirmation).toContainText(paidOffline ? /confirmed/i : /confirmed|awaiting|pending|received/i, { timeout: 45_000 });
+      if (paidOffline) {
+        // The return page shows confirmed once Bookla has confirmed the payment: its status (or,
+        // without one, the confirmation) must say so, not "will be confirmed" while it waits.
+        const status = page.getByTestId("status").filter({ visible: true }).first();
+        const text = async () => ((await status.isVisible()) ? await status.textContent() : await confirmation.textContent());
+        await expect.poll(async () => saysConfirmed(await text()), { timeout: 45_000, message: "the return page shows the booking confirmed" }).toBe(true);
+      } else {
+        await expect(confirmation).toContainText(/confirmed|awaiting|pending|received/i, { timeout: 45_000 });
+      }
       const link = page.getByTestId("manage-link").filter({ visible: true }).first();
       href = (await link.isVisible().catch(() => false)) ? await link.getAttribute("href") : null;
       accessToken ??= href ? tokenFromLink(href, page.url()) : undefined;
@@ -538,7 +638,9 @@ for (const kase of cases) {
     // Rule 4: the resource and start time come from a times answer, never built in the page.
     const request = seen.creates.find((c) => c.answer?.accessToken === token)?.body;
     if (!request) {
-      test.info().annotations.push({ type: "skipped", description: "the booking request was not seen in the browser: the slot, zone, per-type and code-request checks did not run" });
+      const note = "the booking request was not seen in the browser: the slot, zone, per-type and code-request checks did not run, so this run does not pass them";
+      test.info().annotations.push({ type: "skipped", description: note });
+      console.warn(`SMOKE NOT CHECKED: ${note}`);
     }
     const listsSlot = (t: Seen) => t.status === 200 && ((t.answer?.times?.[request?.resourceID] ?? []) as Json[]).some((s) => s.startTime === request?.startTime);
     const slotTimes = request ? seen.times.filter(listsSlot).at(-1) : undefined;
@@ -555,9 +657,15 @@ for (const kase of cases) {
 
     // The type's choices reached the booking, and the prices shown are the API's.
     if (type === "flexible") {
-      if (slotTimes) expect(msOf(booked.duration), `the booking has the length its time was listed for (${slotTimes.body?.duration})`).toBe(msOf(slotTimes.body?.duration));
-      if (chosen.length !== undefined) expect(msOf(booked.duration), "the booking has the length chosen, not the service's default").toBe(chosen.length);
-      else test.info().annotations.push({ type: "flexible", description: "the site asked for no length while choosing one, so a non-default length was not proven" });
+      const length = msOf(booked.duration);
+      if (slotTimes) expect(length, `the booking has the length its time was listed for (${slotTimes.body?.duration})`).toBe(msOf(slotTimes.body?.duration));
+      if (chosen.length !== undefined) {
+        expect(length, "the booking has the length chosen, not the service's default").toBe(chosen.length);
+      } else {
+        // The site asked for the length only after the choice: the booking must have it.
+        expect(length, `the booking has the service's default length, not the length chosen ("${chosen.lateLabel}")`).not.toBe(service.defaultLength);
+        if (Number.isFinite(chosen.lateLength)) expect(length, `the booking has the length chosen ("${chosen.lateLabel}")`).toBe(chosen.lateLength);
+      }
     }
     if (type === "group") {
       expect(booked.spots, "the booking has the places chosen").toBe(chosen.spots);

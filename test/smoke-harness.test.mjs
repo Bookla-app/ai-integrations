@@ -291,6 +291,13 @@ test("flexible: each length has its price, an unpriced one answers 409, and the 
     assert.equal((await timesOf(fake, s, {})).status, 400);
     assert.equal((await timesOf(fake, s, { duration: "2 hours" })).body.code, "invalid_duration");
     assert.equal((await timesOf(fake, s, { duration: "PT3H" })).body.code, "flexible_unhandled_duration");
+    // The dates are not priced, as in the real API: an unpriced length still lists its days, and a
+    // dates request with no length is a 500.
+    const datesOf = (body) => post(fake, `/client/companies/${FAKE_COMPANY_ID}/services/${s.id}/dates`, { from: new Date().toISOString(), to: new Date(Date.now() + 7 * 86_400_000).toISOString(), ...body });
+    const unpriced = await datesOf({ duration: "PT3H" });
+    assert.equal(unpriced.status, 200);
+    assert.ok(Object.values(unpriced.body.dates).flat().length > 0, "an unpriced length still lists days");
+    assert.equal((await datesOf({})).status, 500);
     const slot = firstSlot(await timesOf(fake, s, { duration: "PT2H" }));
     assert.deepEqual([slot.duration, slot.price.amount, slot.price.comparedAmount], ["PT2H", 5000, 5000]);
     const booked = await book(fake, s, { startTime: slot.startTime, spots: 1, duration: "PT2H" });

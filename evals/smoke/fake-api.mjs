@@ -15,8 +15,10 @@
 // Like the real API, it reads lengths as any ISO 8601 duration and answers them in its own form
 // (`PT120M` comes back as `PT2H`), answers a stay's booking with the merchant's check-in and
 // check-out times applied (2 nights at 15:00 and 11:00 is `P1DT20H`), lists a `days` service's
-// dates as UTC days, past ones included, gives 10% off three or more tickets (a ticket-volume
-// discount), and answers a code that cannot be used with price 0.
+// dates as UTC days, past ones included, answers a code that cannot be used with price 0, prices
+// only the times (a flexible length no price rule covers still lists its dates; its times answer
+// 409), and answers a dates request without its `duration` or `tickets` with 500. As a business
+// with a ticket-volume discount does, it gives 10% off three or more tickets.
 //
 // Like the real API without the business's Booking Rules plugin, it answers reschedulingAllowed
 // and cancellationAllowed false by default, and the guest cancel still works.
@@ -283,7 +285,13 @@ export function startFakeApi({
         const amount = def.price * free.nights;
         return send(200, { timeZone: TIME_ZONE, times: { [RESOURCE_ID]: [{ startTime: free.startTime, duration: `P${free.nights}D`, price: { amount, comparedAmount: amount, currency: "EUR" } }] } });
       }
-      const picked = choice(def, body);
+      let picked = choice(def, body);
+      if (m[3] === "dates" && Array.isArray(picked)) {
+        // Like the real API, the dates are not priced: a length no price rule covers still lists
+        // its days (only the times answer 409), and any other error is a 500.
+        if (picked[1] === "flexible_unhandled_duration") picked = { spots: 1 };
+        else return fail(500, picked[1], "Internal server error");
+      }
       if (Array.isArray(picked)) return fail(picked[0], picked[1]);
       const inWindow = freeSlots(def, picked.spots).filter((s) => s.startTime >= body.from && s.startTime <= body.to);
       if (m[3] === "dates") {
