@@ -288,8 +288,11 @@ test("flexible: each length has its price, an unpriced one answers 409, and the 
   const fake = await startFakeApi();
   try {
     const s = FAKE_SERVICES.flexible;
-    assert.equal((await timesOf(fake, s, {})).status, 400);
-    assert.equal((await timesOf(fake, s, { duration: "2 hours" })).body.code, "invalid_duration");
+    // Like the real API, a times request it cannot read is a 500.
+    const noLength = await timesOf(fake, s, {});
+    assert.deepEqual([noLength.status, noLength.body.code], [500, "duration_required"]);
+    const badLength = await timesOf(fake, s, { duration: "2 hours" });
+    assert.deepEqual([badLength.status, badLength.body.code], [500, "invalid_duration"]);
     assert.equal((await timesOf(fake, s, { duration: "PT3H" })).body.code, "flexible_unhandled_duration");
     // The dates are not priced, as in the real API: an unpriced length still lists its days, and a
     // dates request with no length is a 500.
@@ -317,12 +320,20 @@ test("group: the price is per place, places left fall after a booking, and more 
   const fake = await startFakeApi();
   try {
     const s = FAKE_SERVICES.group;
+    // Times and dates need the places, as in the real API (500 without them).
+    for (const body of [{}, { spots: 0 }]) {
+      const answer = await timesOf(fake, s, body);
+      assert.deepEqual([answer.status, answer.body.code], [500, "spots_required"]);
+      const dates = await post(fake, `/client/companies/${FAKE_COMPANY_ID}/services/${s.id}/dates`, { from: new Date().toISOString(), to: new Date(Date.now() + 7 * 86_400_000).toISOString(), ...body });
+      assert.equal(dates.status, 500);
+    }
+    // One place of each class is already taken, so the places left are below the capacity.
     const slot = firstSlot(await timesOf(fake, s, { spots: 2 }));
-    assert.deepEqual([slot.price.amount, slot.spotsAvailable, slot.totalSpots], [3000, 5, 5]);
+    assert.deepEqual([slot.price.amount, slot.spotsAvailable, slot.totalSpots, slot.bookedSpots], [3000, 4, 5, 1]);
     assert.equal((await book(fake, s, { startTime: slot.startTime, spots: 2 })).body.spots, 2);
     const after = (await timesOf(fake, s, { spots: 1 })).body.times["00000000-0000-4000-8000-000000000020"].find((x) => x.startTime === slot.startTime);
-    assert.equal(after.spotsAvailable, 3);
-    assert.equal((await book(fake, s, { startTime: slot.startTime, spots: 4 })).status, 409);
+    assert.equal(after.spotsAvailable, 2);
+    assert.equal((await book(fake, s, { startTime: slot.startTime, spots: 3 })).status, 409);
   } finally {
     await fake.close();
   }
@@ -333,7 +344,8 @@ test("ticket: the price is the API's (10% off three or more tickets), and spots 
   try {
     const s = FAKE_SERVICES.ticket;
     const tickets = { "00000000-0000-4000-8000-000000000031": 2, "00000000-0000-4000-8000-000000000032": 1 };
-    assert.equal((await timesOf(fake, s, {})).body.code, "tickets_required");
+    const noTickets = await timesOf(fake, s, {});
+    assert.deepEqual([noTickets.status, noTickets.body.code], [500, "tickets_required"]);
     // Two tickets: the sum of their prices.
     const two = firstSlot(await timesOf(fake, s, { tickets: { "00000000-0000-4000-8000-000000000031": 1, "00000000-0000-4000-8000-000000000032": 1 } }));
     assert.deepEqual([two.price.amount, two.price.comparedAmount], [3000, 3000]);

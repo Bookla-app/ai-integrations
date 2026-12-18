@@ -17,7 +17,8 @@
 // check-out times applied (2 nights at 15:00 and 11:00 is `P1DT20H`), lists a `days` service's
 // dates as UTC days, past ones included, answers a code that cannot be used with price 0, prices
 // only the times (a flexible length no price rule covers still lists its dates; its times answer
-// 409), and answers a dates request without its `duration` or `tickets` with 500. As a business
+// 409), and answers a dates or times request without its `spots`, `duration` or `tickets` with
+// 500. One place of each group class is already booked, as on a real calendar. As a business
 // with a ticket-volume discount does, it gives 10% off three or more tickets.
 //
 // Like the real API without the business's Booking Rules plugin, it answers reschedulingAllowed
@@ -53,7 +54,8 @@ export const FAKE_SERVICES = {
   fixed: { id: "00000000-0000-4000-8000-000000000010", name: "Smoke test massage", type: "fixed", duration: "PT1H", price: 4000 },
   prepayment: { id: "00000000-0000-4000-8000-000000000011", name: "Smoke test paid massage", type: "fixed", duration: "PT1H", price: 4000, policy: "prepayment" },
   flexible: { id: "00000000-0000-4000-8000-000000000012", name: "Smoke test kayak", type: "flexible", duration: "PT1H", prices: { PT1H: 3000, PT2H: 5000 } },
-  group: { id: "00000000-0000-4000-8000-000000000013", name: "Smoke test yoga class", type: "group", duration: "PT1H", price: 1500, places: 5 },
+  // One place of each class is booked by someone else, so the places left (4) differ from the capacity (5).
+  group: { id: "00000000-0000-4000-8000-000000000013", name: "Smoke test yoga class", type: "group", duration: "PT1H", price: 1500, places: 5, held: 1 },
   ticket: { id: "00000000-0000-4000-8000-000000000014", name: "Smoke test boat tour", type: "ticket", duration: "PT2H", ticketPrices: { [ADULT]: 2000, [CHILD]: 1000 }, places: 10 },
   days: { id: "00000000-0000-4000-8000-000000000015", name: "Smoke test cabin", type: "days", duration: "P1D", price: 8000 },
 };
@@ -140,7 +142,8 @@ export function startFakeApi({
       return { spots: 1, price: priced[1], duration: isoDuration(ms) };
     }
     if (def.type === "group") {
-      const spots = body.spots ?? 1;
+      const { spots } = body;
+      if (!Number.isInteger(spots) || spots < 1) return [400, "spots_required"];
       return { spots, price: def.price * spots, duration: def.duration };
     }
     if (def.type === "ticket") {
@@ -169,7 +172,7 @@ export function startFakeApi({
     starts()
       .map((startTime) => {
         const capacity = def.places ?? 1;
-        return { startTime, spotsAvailable: capacity - bookedAt(def, startTime), capacity };
+        return { startTime, spotsAvailable: capacity - (def.held ?? 0) - bookedAt(def, startTime), capacity };
       })
       .filter((s) => s.spotsAvailable >= spots);
   /** A `days` stay: free when the window is whole days from a future local midnight and no stay overlaps it. */
@@ -292,7 +295,8 @@ export function startFakeApi({
         if (picked[1] === "flexible_unhandled_duration") picked = { spots: 1 };
         else return fail(500, picked[1], "Internal server error");
       }
-      if (Array.isArray(picked)) return fail(picked[0], picked[1]);
+      // Like the real API, a times request it cannot read (no places, length or tickets) is a 500.
+      if (Array.isArray(picked)) return picked[1] === "flexible_unhandled_duration" ? fail(409, picked[1]) : fail(500, picked[1], "Internal server error");
       const inWindow = freeSlots(def, picked.spots).filter((s) => s.startTime >= body.from && s.startTime <= body.to);
       if (m[3] === "dates") {
         return send(200, { timeZone: TIME_ZONE, dates: { [RESOURCE_ID]: [...new Set(inWindow.map((s) => localDate(Date.parse(s.startTime))))] } });

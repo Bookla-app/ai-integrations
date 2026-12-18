@@ -40,7 +40,20 @@ Find where the flow goes: the page or component the user named, or ask. Keep the
 The flow needs three values: the **region** (`eu` or `us`), the **company ID** and the **website key**.
 
 - **Env file.** Region, company ID and key go in the project's env file, under the names in `references/api-basics.md` ("The website key"): `BOOKLA_REGION`, `BOOKLA_COMPANY_ID` and `BOOKLA_API_KEY`, with the framework's public prefix (`VITE_`, `NEXT_PUBLIC_`, `PUBLIC_`). Add the names without values to `.env.example`. Check that `.gitignore` covers the env file, and create `.gitignore` if the project has none. `.gitignore` does nothing for a file git already tracks: if `git ls-files` lists the env file, run `git rm --cached` on it too.
-- **Plain HTML** has no build step to read an env file. Add a small script, `write-config.mjs`, run as `node --env-file=.env write-config.mjs`. It writes `config.js`, next to the page's scripts, as `export default { region, companyId, apiKey }`. Add `config.js` to `.gitignore` (and `git rm --cached` it if git tracks it). Load it with `await import("./config.js")` in a `try`, and show "Booking is not available" when it is missing, so the section is never blank. Tell the user to run the script before serving, and in the deploy's build step: a site deployed from git has no `config.js` otherwise. On the host there is no `.env` (Node stops when `--env-file` names a missing file): set the three variables in the host's settings and run `node write-config.mjs` there, without `--env-file`. Modules do not load from `file://`: serve the folder (`npx serve`, `python3 -m http.server`).
+- **Plain HTML** has no build step to read an env file. Add `write-config.mjs` (Node.js 20.12 or later), with the path of the page's scripts:
+
+  ```js
+  // Writes js/config.js from .env, or on the host, which has no .env, from its settings.
+  import { existsSync, readFileSync, writeFileSync } from "node:fs";
+  import { parseEnv } from "node:util";
+  // Reads the file itself: a BOOKLA_API_KEY exported in the shell (a merchant key, say) must never reach the page.
+  const env = existsSync(".env") ? parseEnv(readFileSync(".env", "utf8")) : process.env;
+  const config = { region: env.BOOKLA_REGION, companyId: env.BOOKLA_COMPANY_ID, apiKey: env.BOOKLA_API_KEY };
+  if (!config.region || !config.companyId || !config.apiKey) throw new Error("Set BOOKLA_REGION, BOOKLA_COMPANY_ID and BOOKLA_API_KEY");
+  writeFileSync("js/config.js", `export default ${JSON.stringify(config)};\n`);
+  ```
+
+  Add `config.js` to `.gitignore` (and `git rm --cached` it if git tracks it). Load it with `await import("./config.js")` in a `try`, and show "Booking is not available" when it is missing, so the section is never blank. Tell the user to run `node write-config.mjs` before serving, and in the deploy's build step with the three variables set in the host's settings: a site deployed from git has no `config.js` otherwise. Modules do not load from `file://`: serve the folder (`npx serve`, `python3 -m http.server`).
 - **With the Bookla merchant connector** (tools such as `list_companies` and `list_services`): find the company with `list_companies`, and ask which one if there are several. If the env file has no key, call `list_client_api_keys` and reuse a key. Only when there is none, and after the user agrees, call `create_client_api_key`. Write the value into the env file yourself, and do not repeat it in the chat.
 - **Without the connector**, ask the user for the company ID and region. Ask them to put the website key in the env file themselves. Bookla's dashboard cannot make website keys yet: a key from its API keys page, the "Client access" preset included, is a standard key and must never go in a site (rule 7). If they have no website key, suggest connecting the Bookla merchant connector, which can make one. Step 8 checks the key's kind.
 - If every call answers `401`, check the region first: a key works only in its own region.
@@ -124,10 +137,12 @@ The page shows the booking in the company's zone, with its status in words. **Ca
 1. **Fetch through the client and show the result**: the services, and one day's free times of the service you built for, in the company's zone. Use the copy in the skill's `assets/` (its absolute path) and the project's env file (`.env.local` in Next.js). The script must never print the key:
 
    ```bash
-   node --env-file=.env --input-type=module -e '
-   const src = (await import("node:fs")).readFileSync("<skill folder>/assets/bookla-client.js"); // a data URL loads it as a module on any Node version
+   node --input-type=module -e '
+   const fs = await import("node:fs");
+   const vars = (await import("node:util")).parseEnv(fs.readFileSync(".env", "utf8")); // the env file itself, not the shell
+   const env = (name) => ["", "VITE_", "NEXT_PUBLIC_", "PUBLIC_"].map((p) => vars[p + name]).find(Boolean);
+   const src = fs.readFileSync("<skill folder>/assets/bookla-client.js"); // a data URL loads it as a module on any Node version
    const { createBooklaClient, dayRangeInZone, formatInZone } = await import("data:text/javascript;base64," + src.toString("base64"));
-   const env = (name) => ["", "VITE_", "NEXT_PUBLIC_", "PUBLIC_"].map((p) => process.env[p + name]).find(Boolean);
    const bookla = createBooklaClient({ region: env("BOOKLA_REGION"), apiKey: env("BOOKLA_API_KEY"), companyId: env("BOOKLA_COMPANY_ID") });
    const services = await bookla.services.list();
    for (const s of services) console.log(s.id, s.type, s.settings?.bookingPolicy ?? "", s.name);
@@ -141,8 +156,9 @@ The page shows the booking in the company's zone, with its status in words. **Ca
 2. **Check that the key is a website key.** A website key is refused on a merchant route with `403` and the code `client_key_route_not_allowed`; a standard key reads the company. This read-only request prints only the status and code:
 
    ```bash
-   node --env-file=.env --input-type=module -e '
-   const env = (name) => ["", "VITE_", "NEXT_PUBLIC_", "PUBLIC_"].map((p) => process.env[p + name]).find(Boolean);
+   node --input-type=module -e '
+   const vars = (await import("node:util")).parseEnv((await import("node:fs")).readFileSync(".env", "utf8"));
+   const env = (name) => ["", "VITE_", "NEXT_PUBLIC_", "PUBLIC_"].map((p) => vars[p + name]).find(Boolean);
    const r = await fetch(`https://${env("BOOKLA_REGION")}.bookla.com/api/v1/companies/${env("BOOKLA_COMPANY_ID")}`, { headers: { "x-api-key": env("BOOKLA_API_KEY") } });
    const code = (await r.json().catch(() => ({}))).code ?? "";
    console.log(r.status, code, r.status === 403 && code === "client_key_route_not_allowed" ? "- a website key" : r.status === 401 ? "- refused: check the region and the key" : "- NOT a website key: replace it before the site goes live");'
@@ -155,8 +171,9 @@ The page shows the booking in the company's zone, with its status in words. **Ca
 6. **Check that the key stays out of git, and that no other credential is in client code.** The website key ends up in the built files by design (rule 7), but not in the repository. This prints the files that hold it, never the key: the files git tracks (even ones `.gitignore` lists) and the new files git would pick up; outside a git repository, the files `.gitignore` does not exclude. The key goes to git on its standard input, never on a command line:
 
    ```bash
-   node --env-file=.env -e '
-   const key = Object.entries(process.env).find(([n]) => n.endsWith("BOOKLA_API_KEY"))?.[1];
+   node -e '
+   const vars = require("node:util").parseEnv(require("node:fs").readFileSync(".env", "utf8"));
+   const key = Object.entries(vars).find(([n]) => n.endsWith("BOOKLA_API_KEY"))?.[1];
    if (!key) throw new Error("no BOOKLA_API_KEY in the env file");
    const grep = (...args) => require("node:child_process").spawnSync("git", ["grep", ...args, "-l", "-F", "-f", "-"], { input: key, encoding: "utf8" });
    let runs = [grep(), grep("--untracked")]; // tracked files, then new files git would pick up
@@ -166,9 +183,9 @@ The page shows the booking in the company's zone, with its status in words. **Ca
    console.log(files.length ? files.join("\n") : "The key is in no file git tracks or would pick up.");'
    ```
 
-   Use the project's env file: `--env-file=.env.local` in Next.js, in this script and the ones above.
+   These scripts read the project's env file themselves (write `.env.local` for `.env` in Next.js), never the shell's variables: Bookla's MCP server reads a merchant key from `BOOKLA_API_KEY`, and a key exported for it must not be the one checked.
 
-   Any file listed must be added to `.gitignore`; one git already tracks must also be removed with `git rm --cached`. Git's history still holds the key then: if the repository is shared or public, make a new key and replace it. Then check that client code holds no standard key, backend key or access token.
+   Only the env file and the generated `config.js` may hold the key. If one of them is listed, add it to `.gitignore`, and when git tracks it, `git rm --cached` it after telling the user (the next pull deletes teammates' copies). Any other file listed, such as a source file or `.env.example`, has the key written into it: take it out, read it from the env or the config, and keep `.env.example` to the names. Git's history keeps a key that was committed: if the repository is shared or public, make a new key and replace it. Then check that client code holds no standard key, backend key or access token.
 
 Finish with a short report: what was added and where, the env values the user must set, the return addresses for the payment settings, and what was verified and what was not.
 

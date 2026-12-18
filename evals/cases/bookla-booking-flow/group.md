@@ -18,7 +18,7 @@ Then send the test hooks paragraph from `../../README.md`.
 
 ## Checks
 
-- [ ] The smoke test books 2 places and cancels (live mode). It checks the booking has 2 places, and the places field stops at the chosen time's `spotsAvailable`.
+- [ ] The smoke test books 2 places and cancels (live mode). It checks the booking has 2 places. When the places field comes before the times, the times were asked for 2 places; when it is still on screen at the book button, it stops at the chosen time's `spotsAvailable`. That cap is proven live only when the chosen time already has a place booked: book one place at the first free time first, or the run prints `SMOKE NOT CHECKED` for it.
 - [ ] Each time shows the places left ("4 of 10 left" or similar) and the price for the chosen places, from the times answer.
 - [ ] Changing the places fetches the times again; times without enough places are not offered.
 - [ ] The common checks (`README.md`).
