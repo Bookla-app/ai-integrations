@@ -15,7 +15,7 @@ Rules that hold for every Bookla page, whatever the framework. The other referen
   - If the customer's own zone differs, say so once: "Times are shown in Riga time".
 - When asking for one day's times, build the window in the company's zone: `dayRangeInZone("2026-06-16", timeZone)`. A window built from the browser's midnight shows the wrong day's slots.
 - Book with the slot's `startTime` exactly as Bookla returned it. Never rebuild it from a formatted time or from arithmetic.
-- Dates (`YYYY-MM-DD` from the dates route) are already in the company's zone: do not convert them.
+- Dates (`YYYY-MM-DD` from the dates route) are already in the company's zone: do not convert them. The exception is `days` services, whose dates are UTC days and only a hint (`services-and-availability.md`).
 - Durations are ISO 8601: `parseDuration("PT1H30M")` gives hours and minutes for "1 h 30 min". Never show `PT1H30M` to a customer.
 
 ## Money
@@ -32,7 +32,7 @@ One step at a time, with a visible summary of what is chosen so far, and a way b
 
 1. **Service**: name, price "from", length. One service: skip this step.
 2. **Choices the type needs**: length (`flexible`), places (`group`), tickets (`ticket`), nights (`days`). See `services-and-availability.md`.
-3. **Date**: a calendar with only the free days enabled (dates route), for the visible month.
+3. **Date**: a calendar with only the free days enabled (dates route), for the visible month. For `days`, see the table below.
 4. **Time** (not for `days`, see below): the free times of that day as buttons, with the price, and places left for `group` and `ticket`. Several resources: group times by resource, or show each time once and pick a resource (keep the resource with the time).
 5. **Extras**: add-ons (`addons.md`) and the code field (`codes.md`), if the business uses them.
 6. **Details**: for a guest, email (required), first and last name, plus any extra fields the business wants, sent in `metaData`. Signed in: show the customer's email instead and skip the form.
@@ -47,7 +47,7 @@ One step at a time, with a visible summary of what is chosen so far, and a way b
 | `flexible` | A length picker (steps of `settings.timeInterval`, or the lengths the business names); fetch dates and times with that `duration` | Free times for that length, each with its price | Start and end |
 | `group` | A places stepper starting at 1; fetch with `spots` | Each time shows the places left (`spotsAvailable`); the stepper's maximum is the chosen time's `spotsAvailable` | Places, and the price from the answer |
 | `ticket` | A quantity stepper per ticket type in `tickets`, by name; fetch with the non-zero `tickets` | Each time shows its price per type (`ticketPrices`) and the places left | Quantity per type and the total from the answer, never multiplied in the page |
-| `days` | A check-in date (calendar of free days; the dates route lists single free days, not stays) and the number of nights | No time grid: ask times for the whole stay, check-in day to check-out day (`services-and-availability.md`). One slot per resource is the stay with its price; none means the stay is not free | Check-in and check-out dates and the price for the stay; after booking, the booking's `startTime` and `endTime` give the check-in and check-out times |
+| `days` | A check-in date (a calendar from tomorrow on, with the days the dates route lists marked as free; that list is only a hint) and the number of nights | No time grid: ask times for the whole stay, from the check-in day's start for nights × 24 hours (`services-and-availability.md`). One slot per resource is the stay with its price; none means the stay is not free | Check-in and check-out dates and the price for the stay; after booking, the booking's `startTime` and `endTime` give the check-in and check-out times |
 
 Other rules for the flow:
 

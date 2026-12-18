@@ -41,7 +41,7 @@ A guest (no sign-in) manages a booking through its manage link instead: see `gue
 | `companyID`, `serviceID`, `resourceID` | yes | The resource is the key of `times` the slot came from. |
 | `startTime` | yes | The slot's `startTime`, exactly as the times route returned it. |
 | `spots` | yes | `1` for `fixed`, `flexible` and `days`; the places for `group`; the sum of `tickets` for `ticket`. |
-| `duration` | `flexible`, `days` | The length the customer chose, the same value sent to the times route. |
+| `duration` | `flexible`, `days` | The length the customer chose: for `flexible`, the same value sent to the times route; for `days`, `P<nights>D` (`services-and-availability.md`). |
 | `tickets` | `ticket` | Ticket ID to quantity. |
 | `client` | guests | `{ email, firstName, lastName }`. `email` is required; names are at most 50 characters. Leave it out when the customer is signed in. |
 | `code` | no | A promo code or gift card code: see `codes.md`. |
@@ -137,6 +137,7 @@ These routes need the customer's access token (`client-login.md`) and only ever 
   - There is no undo. Ask for confirmation first.
 - **Reschedule**: `PATCH /client/bookings/{bookingID}/reschedule` with `{ "startTime": "..." }`. The resource, length and price stay the same.
   - **The server does not check that the new time is free.** Fetch the times for the booking's own service, resource and length right before sending, offer only those, and send the chosen `startTime` unchanged. Do not count on a `409` to catch a taken time.
+  - For a `days` booking, the times route ignores the length: check the whole new stay instead (`from` = the new check-in day's start in the company's zone, `to` = `from` plus the booking's nights × 24 hours) and send the move only when that returns a slot. The current stay blocks windows that overlap it, so a move to overlapping dates shows as not free.
   - `403`: the business's rules do not allow a change now (for example less than 24 hours ahead). Rescheduling needs the business's Booking Rules plugin: without it, every reschedule answers `403`. Say so, and offer to cancel instead.
   - A booking that is part of a repeating series also needs `recurringUpdateStrategy`: `single` (this one) or `upcoming` (this one and the ones after it). The booking does not say whether it is part of a series; a move without the strategy fails with `400 recurring_update_strategy_required`, so then ask which and send it again.
 

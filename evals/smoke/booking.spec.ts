@@ -24,9 +24,15 @@ const api = createBooklaClient({
   ...(env.baseUrl ? { baseUrl: env.baseUrl } : {}),
 });
 
-/** An element of this hook the customer can use: not disabled. */
+/**
+ * An element of this hook the customer can use: on screen and not disabled. A wizard may keep the
+ * steps it has finished in the page, hidden, so hidden matches never count.
+ */
 const enabled = (page: Page, testId: string): Locator =>
-  page.locator(`[data-testid="${testId}"]:not([disabled]):not([aria-disabled="true"])`);
+  page.locator(`[data-testid="${testId}"]:not([disabled]):not([aria-disabled="true"])`).filter({ visible: true });
+
+/** The first element of this hook that is on screen. */
+const shown = (page: Page, testId: string): Locator => page.getByTestId(testId).filter({ visible: true }).first();
 
 /**
  * Walks the pickers: service and date are optional (a one-service site may show days or times at
@@ -57,8 +63,8 @@ async function pickSlot(page: Page, serviceName: string): Promise<void> {
 
 /** Fills the email and clicks "next" until the book button shows. */
 async function reachBook(page: Page): Promise<void> {
-  const email = page.getByTestId("email");
-  const book = page.getByTestId("book");
+  const email = shown(page, "email");
+  const book = shown(page, "book");
   const next = enabled(page, "next").first();
   let filled = false;
   for (let step = 0; step < 6; step++) {
@@ -156,7 +162,7 @@ test("books a free slot as a guest, then cancels it through the access token", a
   await reachBook(page);
 
   const confirmation = page.getByTestId("confirmation");
-  await page.getByTestId("book").click();
+  await shown(page, "book").click();
   const answer = await Promise.race([
     created,
     confirmation.waitFor({ timeout: 20_000 }).then(

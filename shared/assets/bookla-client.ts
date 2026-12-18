@@ -1080,7 +1080,9 @@ export function createBooklaClient(options: BooklaClientOptions) {
           }
           return parseResponse<never>(res);
         }
-        const fresh = await parseResponse<BooklaTokens>(res);
+        // An answer that is not a token pair (a proxy's HTML page, an empty object) is an error, and the
+        // stored pair is kept: storing it would sign the customer out without saying so.
+        const fresh = asTokens(await parseResponse<unknown>(res), res.status);
         // The customer may have signed out (here or in another tab) while this refresh ran. Then the
         // new pair must not be stored: end it on the server and keep what the store holds now.
         const latest = await readTokens();
@@ -1343,7 +1345,7 @@ export function createBooklaClient(options: BooklaClientOptions) {
      * @returns The tokens.
      */
     verifyCode: async (request: VerifyCodeRequest): Promise<BooklaTokens> => {
-      const tokens = await call<BooklaTokens>("auth.verifyCode", { body: request });
+      const tokens = asTokens(await call<unknown>("auth.verifyCode", { body: request }), 200);
       await writeTokens(tokens);
       return tokens;
     },
@@ -1353,13 +1355,14 @@ export function createBooklaClient(options: BooklaClientOptions) {
      * @returns The tokens.
      */
     signInWithOutseta: async (outsetaToken: string): Promise<BooklaTokens> => {
-      const tokens = await call<BooklaTokens>("auth.signInWithOutseta", { body: { token: outsetaToken } });
+      const tokens = asTokens(await call<unknown>("auth.signInWithOutseta", { body: { token: outsetaToken } }), 200);
       await writeTokens(tokens);
       return tokens;
     },
     /**
      * Gets a new token pair now. The client also does this by itself when a token runs out.
-     * Throws a BooklaError (status 0 or 5xx) when Bookla could not answer; the tokens are kept then.
+     * Throws a BooklaError on any failure other than a refusal (no network, a server error, a rate
+     * limit, or an answer that is not a token pair: code `invalid_response`); the tokens are kept then.
      * @returns The new tokens, or null when the customer is signed out.
      */
     refresh: (): Promise<BooklaTokens | null> => refreshTokens(),
@@ -1778,6 +1781,28 @@ function isExpired(tokens: BooklaTokens): boolean {
   if (!tokens.expiresAt) return false;
   const at = Date.parse(tokens.expiresAt);
   return !Number.isNaN(at) && at - REFRESH_MARGIN_MS <= Date.now();
+}
+
+/**
+ * Checks that an answer is a token pair before it is stored.
+ * @param data The parsed answer.
+ * @param status The answer's HTTP status, for the error.
+ * @returns The pair.
+ * @throws BooklaError with code `invalid_response` when it is not one (the answer is not repeated: it may hold a token).
+ */
+function asTokens(data: unknown, status: number): BooklaTokens {
+  const pair = data as Partial<BooklaTokens> | null;
+  if (
+    pair &&
+    typeof pair === "object" &&
+    typeof pair.accessToken === "string" &&
+    pair.accessToken !== "" &&
+    typeof pair.refreshToken === "string" &&
+    pair.refreshToken !== ""
+  ) {
+    return pair as BooklaTokens;
+  }
+  throw new BooklaError(status, "invalid_response", "Bookla's answer is not a token pair.");
 }
 
 /**

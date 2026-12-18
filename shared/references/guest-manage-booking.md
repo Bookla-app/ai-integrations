@@ -85,6 +85,7 @@ These routes take **no credential**: no key, no token. The copy-in client sends 
 - Read `dates[booking.resourceID]` and `times[booking.resourceID]`, defaulting to an empty list. The service, resource, length, places and tickets all stay the same.
 - The booking's current time is not in the list (the booking occupies it). Show it separately as "Current time".
 - **The move does not check availability again.** Fetch the times right before submitting, and offer only times from that list.
+- **A `days` booking (a stay)**: the times route ignores the length, so a one-day window checks only the first night, and the move keeps every night. For each check-in day the guest picks, ask times with `from` = that day's start in the company's zone and `to` = `from` plus the booking's nights × 24 hours (its `duration`, for example `P3D`), and offer the move only when the answer has a slot; send that slot's `startTime`. Enable days from tomorrow on: for `days` the dates answer is only a hint (`services-and-availability.md`). The current stay blocks any window that overlaps it, so new dates that overlap the current ones show as not free: say "To move to dates that overlap your stay, please contact the business."
 - The price is not changed by a move.
 - `403`: the business's rules no longer allow a change. Fetch the booking again and explain, for example "Changes are possible up to 24 hours before".
 - `409`: the time is not available. Fetch the times again.

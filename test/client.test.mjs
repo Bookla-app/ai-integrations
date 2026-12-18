@@ -434,6 +434,44 @@ test("guest reschedule and cancel send the bodies the platform reads", async () 
   assert.deepEqual(calls[2].body, {});
 });
 
+for (const [name, answer] of [
+  ["an HTML page", { raw: "<!doctype html><html><body>Not Bookla</body></html>", headers: { "Content-Type": "text/html" } }],
+  ["an empty object", { body: {} }],
+  ["a pair without the refresh token", { body: { accessToken: "access-2" } }],
+]) {
+  test(`a refresh answering 200 with ${name} throws invalid_response and keeps the stored pair`, async () => {
+    const { client, calls } = makeClient({ answers: [{ status: 401, body: {} }, answer] });
+    const stored = tokens();
+    await client.auth.setTokens(stored);
+    await assert.rejects(
+      client.account.profile(),
+      (err) => err instanceof BooklaError && err.code === "invalid_response" && err.status === 200,
+    );
+    assert.deepEqual(await client.auth.getTokens(), stored);
+    assert.equal(calls.length, 2, "no call is sent with a broken credential");
+  });
+
+  test(`a refresh before expiry answering 200 with ${name}: the access token is used while it still works`, async () => {
+    const { client, calls } = makeClient({ answers: [answer, { body: { id: "p" } }] });
+    await client.auth.setTokens(tokens({ expiresAt: new Date(Date.now() + 5_000).toISOString() }));
+    assert.deepEqual(await client.account.profile(), { id: "p" });
+    assert.equal(calls[1].headers.Authorization, "Bearer access-1");
+    assert.equal((await client.auth.getTokens())?.refreshToken, "refresh-1");
+  });
+
+  test(`signing in when Bookla answers 200 with ${name} throws invalid_response and stores nothing`, async () => {
+    for (const signIn of [
+      (c) => c.auth.verifyCode({ email: "a@example.com", code: "123456" }),
+      (c) => c.auth.signInWithOutseta("outseta-token"),
+    ]) {
+      const { client } = makeClient({ answers: [answer] });
+      await assert.rejects(signIn(client), (err) => err instanceof BooklaError && err.code === "invalid_response");
+      assert.equal(await client.auth.getTokens(), null);
+      assert.equal(await client.auth.isSignedIn(), false);
+    }
+  });
+}
+
 test("a 5xx on refresh after a 401 throws that failure, not a 401, and keeps the tokens", async () => {
   const { client } = makeClient({ answers: [{ status: 401, body: {} }, { status: 503, body: { code: "unavailable" } }] });
   await client.auth.setTokens(tokens());

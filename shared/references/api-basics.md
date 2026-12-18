@@ -66,7 +66,7 @@ Never send the key and a token together. Where a route takes either, the key win
 ## Conventions
 
 - **Times**: RFC 3339, for example `2026-06-15T10:00:00Z`. Responses give times in UTC. The company's time zone comes separately, as an IANA name such as `Europe/Riga` (`timeZone` on services, times and dates). Show times in that zone, not the browser's.
-- **Dates**: `YYYY-MM-DD`, in the company's time zone.
+- **Dates**: `YYYY-MM-DD`, in the company's time zone. The exception is the dates route of a `days` service, which counts UTC days (`services-and-availability.md`).
 - **Durations**: ISO 8601, for example `PT30M`, `PT1H`, `P1D`, `P2D`.
 - **Money**: integers in **hundredths of the currency unit, for every currency**, with an ISO 4217 currency code. `1050` with `EUR` is €10.50, and `105000` with `JPY` is ¥1,050 (not ¥105,000). Never add amounts of different currencies. A service with no currency set has no `price` on its times and no `currency` on its bookings.
 - **IDs**: UUID strings. A malformed ID is usually `400`, not `404`. The examples in these references use placeholders like `00000000-0000-4000-8000-000000000001`.

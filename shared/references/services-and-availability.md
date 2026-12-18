@@ -53,7 +53,7 @@ GET /api/v1/client/companies/{companyID}/resources/{resourceID}
 ]
 ```
 
-- `settings` can hold `currency`, `bookingPolicy`, `duration`, `timeInterval`, `bufferBefore`, `bufferAfter` and `tax`, each only when the merchant set it. Nothing else of the merchant's settings is returned: how far ahead customers can book, check-in and check-out times and similar rules show only in what the dates and times answers contain. Never offer a day the dates answer does not list.
+- `settings` can hold `currency`, `bookingPolicy`, `duration`, `timeInterval`, `bufferBefore`, `bufferAfter` and `tax`, each only when the merchant set it. Nothing else of the merchant's settings is returned: how far ahead customers can book, check-in and check-out times and similar rules show only in what the dates and times answers contain. Never offer a day the dates answer does not list (except for `days` services, whose dates answer is only a hint: see below).
 - `settings.bookingPolicy` says what happens after booking: see `bookings.md`.
 - No `settings.currency` means the service has no prices: its times carry no `price`, and its bookings no `currency`.
 - `metaData` is the merchant's own data, for example an image URL or a short description, if they set one.
@@ -72,7 +72,8 @@ The type decides the booking UI and what the times request needs.
 | `days` | Check-in and check-out dates | Times: the whole stay as the window (see below). Dates: nothing extra | `duration` in days, for example `P3D` for three nights, and `spots: 1` |
 
 - **flexible**: offer lengths in steps of `settings.timeInterval` (or the steps the merchant names). A length the merchant's prices do not cover gets `409` ("Flexible service with unhandled duration"): drop that option.
-- **days**: the times and dates requests ignore `duration`. The dates route lists single free days, not stays. To check a stay, ask times with `from` = the start of the check-in day and `to` = the start of the check-out day, both in the company's time zone (`dayRangeInZone(checkIn, timeZone).from` and `dayRangeInZone(checkOut, timeZone).from`). The answer has at most one slot per resource: the whole stay, with its `price`. No slot (or `404`) means the stay is not free. Book with that slot's `startTime` and `duration` `P<nights>D`. The merchant's check-in and check-out times are applied when the booking is made: show the booking's `startTime` and `endTime` as the check-in and check-out. Before booking, show the chosen days and nights, not clock times.
+- **days**: the times and dates requests ignore `duration`. To check a stay, ask times with `from` = the start of the check-in day in the company's time zone (`dayRangeInZone(checkIn, timeZone).from`) and `to` = `from` plus nights × 24 hours. That is the window the booking checks (`P3D` is 72 hours); the check-out day's start is an hour off across a daylight-saving change. The answer has at most one slot per resource: the whole stay, with its `price`. No slot (or `404`) means the stay is not free. Book with that slot's `startTime` and `duration` `P<nights>D`. The merchant's check-in and check-out times are applied when the booking is made: show the booking's `startTime` and `endTime` as the check-in and check-out. Before booking, show the chosen days and nights, not clock times.
+- **days** calendar: the dates route lists single free days, not stays, and counts them in UTC, not in the company's time zone. It also lists past days and today, but a stay can only start after now, so today is never bookable. So for `days`: enable the days from tomorrow on (in the company's zone), mark the days the dates answer lists as free, and let the stay's times check decide. A day missing from the dates answer can still start a free stay, especially for businesses far east or west of UTC.
 - **group** and **ticket**: the answer has places left (`spotsAvailable`), so the site can show "4 of 10 left".
 
 ## Resources
@@ -128,7 +129,7 @@ Answer:
 
 ## Free dates
 
-`POST .../services/{serviceID}/dates` takes the same body and returns, per resource, the days (`YYYY-MM-DD`, in the company's time zone) with at least one free time:
+`POST .../services/{serviceID}/dates` takes the same body and returns, per resource, the days (`YYYY-MM-DD`, in the company's time zone; UTC days for `days` services, see above) with at least one free time:
 
 ```json
 {
@@ -139,7 +140,7 @@ Answer:
 
 The usual calendar flow:
 
-1. Dates for the visible month: enable those days. With several resources, a day is free when any resource has it.
+1. Dates for the visible month: enable those days (for `days` services, see above). With several resources, a day is free when any resource has it.
 2. The customer picks a day: times for that day, from `dayRangeInZone(day, timeZone)`.
 3. The customer picks a time: keep the slot's `startTime`, its resource ID and its `price`.
 
