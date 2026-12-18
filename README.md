@@ -48,7 +48,17 @@ This repository holds the marketplace packages, not the server's source code. Th
 │   └── bookla/              # Cursor plugin (manifest, mcp.json, skill, logo)
 ├── antigravity/
 │   └── bookla/              # Antigravity plugin (plugin.json, mcp_config.json, skill, logo)
+├── skills/                  # Agent Skills for building booking websites (see Skills below)
+├── shared/
+│   ├── references/          # the API reference the skills share (single source)
+│   └── assets/              # bookla-client.ts and the emitted bookla-client.js
+├── skills.manifest.json     # which shared files each skill gets
+├── evals/                   # eval cases and the booking smoke test
 ├── scripts/
+│   ├── build-skills.mjs     # copies shared/ into skills/; --check fails on drift
+│   ├── check-endpoints.mjs  # every endpoint in the references and the client is in the OpenAPI spec
+│   ├── lint-skills.mjs      # SKILL.md frontmatter and content rules
+│   ├── check-shared.sh      # the bookla-merchant copies match
 │   └── validate-cursor.mjs  # Cursor manifest validator (from cursor/plugin-template)
 └── LICENSE                  # MIT (Cursor requires a permissive license)
 ```
@@ -58,6 +68,25 @@ Some marketplaces read a manifest from a fixed path at the repo root, as Cursor 
 ## Shared skill
 
 Each plugin carries its own copy of the `bookla-merchant` skill (`<provider>/bookla/skills/bookla-merchant/SKILL.md`), because each marketplace packages only its own plugin directory. Edit all copies together. `scripts/check-shared.sh` fails if they differ.
+
+## Skills
+
+Agent Skills that help a coding agent add Bookla booking to a website: availability, guest booking, payment return, managing a booking, codes, add-ons, customer sign-in, memberships and gift cards. Each skill in `skills/` is a self-contained folder that works straight from GitHub. Sites built with them call the Bookla client API with a website key, which is safe to ship in browser code.
+
+Install commands and the list of skills will be added with the first release.
+
+### Working on the skills
+
+The API reference and the copy-in client live once, in `shared/`. Each skill gets copies, chosen in `skills.manifest.json`. Never edit a copy under `skills/<skill>/references/` or `skills/<skill>/assets/`: edit `shared/`, then rebuild.
+
+```bash
+npm ci
+npm run build             # write bookla-client.js and the copies in skills/
+npm run check             # build --check, lint, typecheck, tests, check-shared.sh
+npm run check:endpoints   # against the public OpenAPI spec (needs network access)
+```
+
+`node scripts/check-endpoints.mjs --spec <file or URL>` checks against another copy of the spec. `evals/README.md` explains how the skills are tested with real agents and the booking smoke test.
 
 ## Adding a provider
 

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Your booking</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main>
+      <h1 tabindex="-1">Your booking</h1>
+      <p id="error" role="alert" data-testid="error" hidden></p>
+      <p id="loading">Loading your booking…</p>
+      <section id="booking" hidden>
+        <p>Status: <strong data-testid="status" id="status"></strong></p>
+        <p id="what"></p>
+        <p id="when"></p>
+        <button type="button" id="cancel" data-testid="cancel" hidden>Cancel booking</button>
+        <div id="confirm" hidden>
+          <p id="confirm-text"></p>
+          <button type="button" id="cancel-confirm" data-testid="cancel-confirm">Yes, cancel it</button>
+          <button type="button" id="cancel-keep">Keep my booking</button>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="./manage.js"></script>
+  </body>
+</html>

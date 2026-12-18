@@ -1,0 +1,22 @@
+{
+  "name": "bookla-ai-integrations",
+  "private": true,
+  "description": "Bookla skills and AI marketplace packages",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node scripts/build-skills.mjs",
+    "check": "node scripts/build-skills.mjs --check && node scripts/lint-skills.mjs && npm run typecheck && npm test && bash scripts/check-shared.sh",
+    "check:endpoints": "node scripts/check-endpoints.mjs",
+    "lint": "node scripts/lint-skills.mjs",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.js.json",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "yaml": "2.9.1"
+  }
+}

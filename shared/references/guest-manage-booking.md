@@ -1,0 +1,107 @@
+# The guest manage page
+
+Every booking has an **access token**: a 43-character secret that lets whoever holds it see, reschedule and cancel that one booking, with no sign-in. These routes build a manage page for it.
+
+```http
+GET /api/v1/public/companies/{companyID}/bookings/access/{accessToken}
+GET /api/v1/public/companies/{companyID}/bookings/access/{accessToken}/dates
+GET /api/v1/public/companies/{companyID}/bookings/access/{accessToken}/times
+POST /api/v1/public/companies/{companyID}/bookings/access/{accessToken}/reschedule
+POST /api/v1/public/companies/{companyID}/bookings/access/{accessToken}/cancel
+```
+
+| Route | Client method |
+|---|---|
+| The booking | `bookla.guestBooking.get(accessToken)` |
+| Days it can move to | `bookla.guestBooking.dates(accessToken, { from, to })` |
+| Times it can move to | `bookla.guestBooking.times(accessToken, { from, to })` |
+| Move it | `bookla.guestBooking.reschedule(accessToken, startTime)` |
+| Cancel it | `bookla.guestBooking.cancel(accessToken, metaData?)` |
+
+These routes take **no credential**: no key, no token. The copy-in client sends none.
+
+## The token
+
+- It comes in the booking's answer (`accessToken`, see `bookings.md`). Put the manage link on the confirmation page right after booking. Bookla's confirmation emails also carry a manage link.
+- The manage page's address holds both values, for example `/company/{companyID}/bookings/{accessToken}` (the shape Bookla's own manage links use). Read them from the path.
+- It never expires and cannot be revoked. Treat it like a password: keep it in the URL path or in memory, never in analytics, error reports, logs or `localStorage`. Add `<meta name="referrer" content="no-referrer">` to the manage page so outgoing links do not leak it.
+- One token opens one booking. There is no way to look a booking up by email or ID.
+
+## The booking
+
+`GET .../bookings/access/{accessToken}` answers the booking with what the page needs:
+
+```json
+{
+  "id": "00000000-0000-4000-8000-000000000040",
+  "status": "confirmed",
+  "type": "fixed",
+  "bookingPolicy": "prepayment",
+  "startTime": "2026-06-16T07:00:00Z",
+  "endTime": "2026-06-16T08:00:00Z",
+  "duration": "PT1H",
+  "price": 4000,
+  "currency": "EUR",
+  "spots": 1,
+  "resourceID": "00000000-0000-4000-8000-000000000020",
+  "reschedulingAllowed": true,
+  "cancellationAllowed": true,
+  "cancellationRefundPercentage": 50,
+  "service": { "id": "00000000-0000-4000-8000-000000000010", "name": "Massage", "type": "fixed", "timeZone": "Europe/Riga", "tickets": [] },
+  "resource": { "id": "00000000-0000-4000-8000-000000000020", "name": "Anna" },
+  "contactDetails": { "email": "hello@business.example", "phone": "+37100000000", "additionalDetails": "Reception open 9-18" },
+  "pluginData": {},
+  "refund": null
+}
+```
+
+- Show times in `service.timeZone` (fall back to UTC).
+- `contactDetails`: each field is optional. Show those present under "Need help?".
+- `refund`, on a cancelled or rejected prepaid booking: `{ amount, status, createdAt }`, with `status` `pending`, `succeeded` or `failed`.
+- `pluginData` can hold `addons` (lines with `name`, `quantity`, `total`), `giftcards.usage.amount` and `promocodes.usage.discountAmount`. `price` is the final amount; to show a breakdown, the base price is `price + gift card amount + promo discount - add-on totals`.
+- **An unknown or mistyped token answers `500`**, not `404`. Show "This link is not valid. Check the link in your confirmation email."
+
+## The buttons
+
+| Show | When |
+|---|---|
+| "Reschedule" | `reschedulingAllowed` is `true`, and the booking is not part of a repeating series (`recurringID` is absent) |
+| "Cancel" | `cancellationAllowed` is `true` |
+| Neither | The booking is past, or not `confirmed` |
+
+- The flags are only worked out for future `confirmed` bookings. For anything else they are `false`, which means "not available now", not "forbidden".
+- `cancellationAllowed` is not a permission: the business's rules only decide how much money comes back. `cancellationRefundPercentage: 0` means "no refund", **not** "cannot cancel".
+- Mention a refund only for `prepayment` and `deposit` bookings. Under `instant` or `confirmation` nothing was paid, even if the percentage is 100.
+- Show the refund as an amount in the confirm dialog: "Cancel this booking? You'll get €20.00 back (50%)." For a deposit the percentage applies to the full price, not to the deposit, so show the amount as `price × percentage / 100`.
+- The server checks again on submit. The flags can go stale while the page is open (a booking crosses the "24 hours before" line).
+
+## Reschedule
+
+1. On opening the picker: `GET .../dates?from=<now>&to=<3 months later>` (RFC 3339). It answers `{ dates: { "<resourceID>": ["2026-06-20", ...] }, timeZone }`.
+2. On picking a day: `GET .../times?from=...&to=...` for that day, built in the company's time zone (`dayRangeInZone(day, timeZone)` in the client). It answers `{ times: { "<resourceID>": [slots] }, timeZone }`.
+3. On picking a time: `POST .../reschedule` with `{ "startTime": "<slot's startTime, exactly as returned>" }`.
+4. Fetch the booking again and show it.
+
+- Read `dates[booking.resourceID]` and `times[booking.resourceID]`, defaulting to an empty list. The service, resource, length, places and tickets all stay the same.
+- The booking's current time is not in the list (the booking occupies it). Show it separately as "Current time".
+- **The move does not check availability again.** Fetch the times right before submitting, and offer only times from that list.
+- The price is not changed by a move.
+- `403`: the business's rules no longer allow a change. Fetch the booking again and explain, for example "Changes are possible up to 24 hours before".
+- `409`: the time is not available. Fetch the times again.
+- A booking in a repeating series cannot be moved here: the request fails. Hide the button (see above).
+- A `dates` failure answers `500` for any reason: show "Couldn't load available days".
+
+## Cancel
+
+`POST .../cancel` with `{}` or `{ "metaData": { "cancellationReason": "Can't make it" } }`.
+
+- Ask for confirmation first, with the refund amount. There is no undo.
+- A confirmed `prepayment` or `deposit` booking is refunded in the same call, by the percentage. **If the refund fails, the cancellation fails** with `500` and the booking stays confirmed: fetch the booking to see its real state, then say "We couldn't cancel your booking. Please contact the business."
+- `409`: it was already cancelled (a double click, or an old link). Fetch the booking and show it.
+- Fetch the booking afterwards: it then has the `refund`, if any.
+
+## Writes are not safe to repeat
+
+`reschedule` and `cancel` are not idempotent. If a call times out, fetch the booking before trying again: the first call may have worked. Disable the button while a call runs.
+
+Both writes answer a reduced booking without `service`, `resource`, the flags or `contactDetails`. Always fetch the booking again and draw the page from that, never from the write's answer.

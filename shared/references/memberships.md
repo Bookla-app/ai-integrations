@@ -1,0 +1,182 @@
+# Memberships
+
+Memberships (called subscriptions in the API) are packages a customer buys and then books with: "10 visits", "unlimited yoga for a month", "8 hours of court time". They come from the business's Subscription plugin. Some renew and charge automatically every period (recurring memberships).
+
+```http
+GET /api/v1/companies/{companyID}/plugins/subscription/client/subscriptions
+POST /api/v1/companies/{companyID}/plugins/subscription/client/purchases
+POST /api/v1/companies/{companyID}/plugins/subscription/client/purchases/validate-code
+GET /api/v1/companies/{companyID}/plugins/subscription/client/purchases
+GET /api/v1/companies/{companyID}/plugins/subscription/client/purchases/{itemID}
+POST /api/v1/companies/{companyID}/plugins/subscription/client/purchases/renew
+GET /api/v1/companies/{companyID}/plugins/subscription/client/cart
+POST /api/v1/companies/{companyID}/plugins/subscription/client/cart
+DELETE /api/v1/companies/{companyID}/plugins/subscription/client/cart/{itemID}
+POST /api/v1/companies/{companyID}/plugins/subscription/client/cart/checkout
+POST /api/v1/companies/{companyID}/plugins/subscription/client/cart/validate-code
+POST /api/v1/companies/{companyID}/plugins/subscription/client/recurring/cancel
+POST /api/v1/companies/{companyID}/plugins/subscription/client/recurring/portal
+```
+
+| Route | Credential | Client method |
+|---|---|---|
+| Memberships for sale | Key | `bookla.memberships.list(ids?)` |
+| Buy (guest or signed in) | Key with `client`, or access token | `bookla.memberships.purchase({ items, client?, code? })` |
+| Preview a gift card code on a purchase | Key or access token | `bookla.memberships.validatePurchaseCode({ items, code })` |
+| My memberships | Access token | `bookla.memberships.myPurchases()`, `bookla.memberships.myPurchase(itemId)` |
+| Renew mine | Access token | `bookla.memberships.renew({ ids, allowPartialRenewal? })` |
+| Cart | Access token | `bookla.memberships.cart()`, `addToCart(items)`, `removeFromCart(itemId)` |
+| Pay for the cart | Access token | `bookla.memberships.checkout(code?)` |
+| Preview a code on the cart | Access token | `bookla.memberships.validateCartCode(code)` |
+| Stop a recurring membership | Access token | `bookla.memberships.cancelRecurring(itemId, cancelAtPeriodEnd)` |
+| Manage the card of a recurring one | Access token | `bookla.memberships.portalLink(itemId, returnUrl)` |
+
+## Memberships for sale
+
+`GET .../client/subscriptions` answers an array. `?ids=<id>&ids=<id>` limits it to some memberships.
+
+```json
+[
+  {
+    "id": "00000000-0000-4000-8000-000000000090",
+    "title": "10 yoga classes",
+    "price": 12000,
+    "comparedPrice": 15000,
+    "currency": "EUR",
+    "duration": "P3M",
+    "serviceIDs": ["00000000-0000-4000-8000-000000000010"],
+    "resourceIDs": [],
+    "limitations": { "bookingsCount": 10, "maxSpotsPerBooking": 1 },
+    "recurringEnabled": false,
+    "availableFrom": "2026-01-01T00:00:00Z",
+    "availableTo": "2026-12-31T23:59:59Z",
+    "metaData": {}
+  }
+]
+```
+
+- `price` is in minor units; show `comparedPrice`, when higher, crossed out.
+- `duration` is how long a bought membership lasts, from the purchase (`P1M`, `P3M`, `P1Y`).
+- `serviceIDs` and `resourceIDs` say what it can be used for; empty means no limit.
+- `limitations`, all optional: `bookingsCount` (number of visits), `totalDuration` (total time, for example `PT8H`), `maxDuration` (the longest single booking), `daysOfWeek`, `times` (`[{ startTime, endTime }]`, hours it can be used), `maxSpotsPerBooking`, `maxTicketsPerBooking`. Turn them into plain lines: "10 visits", "Weekdays 9:00–17:00".
+- `recurringEnabled`: it renews and charges every `recurringIntervalCount` × `recurringInterval` (`day`, `week`, `month`, `year`). Say "€120.00 every month".
+- If the call fails (for example the plugin is off), hide the memberships section.
+
+Membership add-ons (towel service, locker) come from `bookla.addons.forMembership(id)` (`addons.md`).
+
+## Buy
+
+`POST .../client/purchases`:
+
+```json
+{
+  "items": [
+    {
+      "subscriptionID": "00000000-0000-4000-8000-000000000090",
+      "addons": [{ "addonID": "00000000-0000-4000-8000-000000000061", "quantity": 1 }],
+      "metaData": {}
+    }
+  ],
+  "client": { "email": "jane@example.com", "firstName": "Jane", "lastName": "Doe" },
+  "code": "AB12-CD34"
+}
+```
+
+- A guest sends `client` (`email` required) with the key; a signed-in customer sends the token and no `client`. A membership is personal: buying as a guest creates the customer by email, and they can use it after signing in with that email (`client-login.md`) or with its code.
+- Each item becomes its own membership. Two items of the same membership are two memberships.
+- `code` is optional and takes **gift card codes only**, for the whole purchase. A promo code is refused with `400`.
+- Not with a recurring membership: no `code` (`400 code_not_supported_for_recurring_subscription`) and no `addons` (`400 addons_not_supported_for_recurring_subscription`). Hide both for recurring ones.
+
+Answer:
+
+```json
+{
+  "items": [
+    { "id": "00000000-0000-4000-8000-000000000091", "subscriptionID": "00000000-0000-4000-8000-000000000090", "status": "pending_payment", "code": "M7Q2-KX4P" }
+  ],
+  "price": 12000,
+  "currency": "EUR",
+  "tax": 2083,
+  "taxRate": 21,
+  "taxInclusive": true,
+  "addonsPrice": 0,
+  "paymentURL": "https://checkout.example.com/pay/...",
+  "expiresAt": "2026-06-10T12:15:00Z",
+  "appliedCode": null
+}
+```
+
+- Send the customer to `paymentURL`. The memberships stay `pending_payment` until it is paid, and lapse if it is not paid by `expiresAt` (15 minutes by default).
+- With a gift card: `price` is what is left to pay after the card, and `appliedCode` is `{ type, code, reference, amount, remainingBalance, currency }`. `code` there is masked (`****-CD34`): show it, never the code the customer typed.
+- When the card covers everything: `price` is `0`, `paymentURL` is empty and the memberships are already `active`. Skip the payment and show the success page.
+- Show `price` and `tax` as returned; do not recompute them.
+- Disable the button while the request runs: a second call buys a second membership.
+
+### Preview a gift card code
+
+`POST .../client/purchases/validate-code` takes the same body, with `code` required. It buys nothing, reserves nothing, and creates no customer. Answer: `{ originalPrice, price, currency, tax, taxRate, taxInclusive, addonsPrice, appliedCode }`. `price: 0` means the purchase will be free.
+
+### Errors
+
+| Status | `code` | Meaning |
+|---|---|---|
+| `400` | `gift_card_code_invalid`, `code_not_applicable` | Not a gift card code of this business. |
+| `400` | `gift_card_expired`, `gift_card_depleted`, `gift_card_currency_mismatch` | The card cannot pay for this. |
+| `400` | add-on codes, as in `addons.md` | The add-on selection was refused. |
+| `403` | `access_denied` | A guest purchase without `client`, or the plugin is off. |
+| `409` | `no_spots_available` | The membership is sold out. |
+| `409` | `insufficient_amount` | The card's balance changed meanwhile. Try again. |
+| `409` | `subscription_already_activated` | A repeated submit of a purchase that was already completed. Treat it as success and reload. |
+
+## The customer's memberships
+
+`GET .../client/purchases` (signed in) answers the customer's memberships:
+
+```json
+[
+  {
+    "id": "00000000-0000-4000-8000-000000000091",
+    "subscriptionID": "00000000-0000-4000-8000-000000000090",
+    "code": "M7Q2-KX4P",
+    "status": "active",
+    "activeFrom": "2026-06-10T12:03:00Z",
+    "expiresAt": "2026-09-10T12:03:00Z",
+    "duration": "P3M",
+    "limitations": { "bookingsCount": 10 },
+    "usages": [{ "id": "...", "bookingID": "00000000-0000-4000-8000-000000000040", "status": "confirmed", "createdAt": "..." }],
+    "addons": []
+  }
+]
+```
+
+- **Use it**: the membership's `code` is sent as the booking's `code` (`codes.md`); the booking is then covered by the membership. Offer the customer's active memberships as a choice at checkout instead of asking them to type the code.
+- **Visits used**: `usages` lists the bookings made with it (`status` `confirmed` or `cancelled`). The visits left are not returned as a number and can differ from `bookingsCount` minus the used ones, because the business can add visits and unused ones can roll over. Rely on the check before booking (`codes.md`), which answers `canApply: false` when nothing is left.
+- **Statuses**: `active` (usable until `expiresAt`); `pending_payment` (waiting for payment); `failed` (payment failed); `awaiting_refund` (payment received but could not be used; the business will refund it: say "contact the business"); `refunded`; `cancelled`; `inactive`.
+- `GET .../client/purchases/{itemID}` returns one.
+
+### Renew
+
+`POST .../client/purchases/renew` with `{ "ids": ["<membership id>"], "allowPartialRenewal": false }` buys another period of the customer's memberships at today's price. It answers like a purchase, with a `paymentURL`.
+
+- `409 subscription_partial_renew_not_available`: the business stops selling the membership before a full new period would end. Offer the shorter period with `allowPartialRenewal: true`, priced for the time left.
+- `409 one_or_more_items_have_expired`: the membership is no longer sold. Show the memberships for sale instead.
+- Renewals take no code and no add-ons.
+
+## Cart (signed in)
+
+For buying several memberships in one payment:
+
+- `POST .../client/cart` with `{ "items": [{ "subscriptionID": "...", "addons": [] }] }` adds them. The same membership twice in one call becomes **one** row; to add two, call twice. The add-ons are checked straight away.
+- `GET .../client/cart` answers `{ items, expiresAt }`. The cart is held for a short time (`expiresAt`, 15 minutes by default).
+- `DELETE .../client/cart/{itemID}` removes a row, with its add-ons.
+- `POST .../client/cart/checkout` with `{}` or `{ "code": "AB12-CD34" }` answers like a purchase. Each checkout gives a new `paymentURL`: always use the latest one. Prices are taken at checkout, so show the checkout's amounts. `409 cart_is_empty` when there is nothing to pay.
+- `POST .../client/cart/validate-code` with `{ "code": "..." }` previews a gift card code on the cart.
+
+## Recurring memberships (signed in)
+
+These two routes read **snake_case** fields, with the company and the membership in the body. Both answer `500` with a message on any failure.
+
+- **Stop it**: `POST .../client/recurring/cancel` with `{ "company_id": "...", "item_id": "<membership id>", "cancel_at_period_end": true }` answers `204`. `true` stops renewing and keeps the membership until the period ends; `false` ends it now. Ask which, and default to the end of the period.
+- **Card and invoices**: `POST .../client/recurring/portal` with `{ "company_id": "...", "item_id": "...", "return_url": "https://site.example/account" }` answers `{ "url": "..." }`, the payment provider's page. Open it in the same tab; the provider sends the customer back to `return_url`.
+
+The copy-in client builds both bodies: `cancelRecurring(itemId, true)` and `portalLink(itemId, returnUrl)`.
