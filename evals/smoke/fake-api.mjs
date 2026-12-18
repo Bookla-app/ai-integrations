@@ -8,7 +8,15 @@
 // The fake refuses both (400), so a site that sends a credential where the skills say not to
 // fails offline instead of working by accident. A wrong key is refused, as the real API does.
 // For a `days` service it answers a stay only for a window of whole days from the check-in day's
-// start in the company's zone, the window the skills prescribe.
+// start in the company's zone, the window the skills prescribe. It also refuses booking requests
+// the real API accepts but the skills forbid: `spots` other than the tickets' total, a missing
+// `spots`, `spots` other than 1 for `flexible` and `days`, and an email that is not an address.
+//
+// Like the real API, it reads lengths as any ISO 8601 duration and answers them in its own form
+// (`PT120M` comes back as `PT2H`), answers a stay's booking with the merchant's check-in and
+// check-out times applied (2 nights at 15:00 and 11:00 is `P1DT20H`), lists a `days` service's
+// dates as UTC days, past ones included, gives 10% off three or more tickets (a ticket-volume
+// discount), and answers a code that cannot be used with price 0.
 //
 // Like the real API without the business's Booking Rules plugin, it answers reschedulingAllowed
 // and cancellationAllowed false by default, and the guest cancel still works.
@@ -25,6 +33,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
+import { parseDuration } from "../../shared/assets/bookla-client.js";
 
 export const FAKE_COMPANY_ID = "00000000-0000-4000-8000-000000000001";
 export const FAKE_API_KEY = "smoke-website-key";
@@ -59,10 +68,30 @@ const offsetAt = (ms) => {
 };
 /** Whether a moment is midnight in the company's zone. */
 const isLocalMidnight = (ms) => (ms + offsetAt(ms)) % DAY === 0;
-/** Hours of a PT…H duration, or 0. */
-const hoursOf = (duration) => Number(/^PT(\d+)H$/.exec(duration ?? "")?.[1] ?? 0);
-/** Nights of a P…D duration, or 0. */
-const nightsOf = (duration) => Number(/^P(\d+)D$/.exec(duration ?? "")?.[1] ?? 0);
+/** Milliseconds of an ISO 8601 duration, or NaN when it is not one (or counts years or months). */
+const msOf = (duration) => {
+  try {
+    const seconds = parseDuration(String(duration ?? "")).totalSeconds;
+    return seconds === null ? NaN : seconds * 1000;
+  } catch {
+    return NaN;
+  }
+};
+/** A duration as the real API writes it: days, then hours, minutes and seconds (P1DT20H, PT2H). */
+const isoDuration = (ms) => {
+  let s = Math.round(ms / 1000);
+  const take = (size) => {
+    const n = Math.floor(s / size);
+    s -= n * size;
+    return n;
+  };
+  const [d, h, m] = [take(86400), take(3600), take(60)];
+  const time = `${h ? `${h}H` : ""}${m ? `${m}M` : ""}${s ? `${s}S` : ""}`;
+  const out = `P${d ? `${d}D` : ""}${time ? `T${time}` : ""}`;
+  return out === "P" ? "PT0S" : out;
+};
+/** Ticket-volume discount: 10% off the total from this many tickets. */
+const VOLUME_TICKETS = 3;
 
 /**
  * Starts the fake API.
@@ -102,8 +131,11 @@ export function startFakeApi({
   const choice = (def, body) => {
     if (def.type === "flexible") {
       if (!body.duration) return [400, "duration_required"];
-      if (!(body.duration in def.prices)) return [409, "flexible_unhandled_duration"];
-      return { spots: 1, price: def.prices[body.duration], duration: body.duration };
+      const ms = msOf(body.duration);
+      if (!(ms > 0)) return [400, "invalid_duration"];
+      const priced = Object.entries(def.prices).find(([length]) => msOf(length) === ms);
+      if (!priced) return [409, "flexible_unhandled_duration"];
+      return { spots: 1, price: priced[1], duration: isoDuration(ms) };
     }
     if (def.type === "group") {
       const spots = body.spots ?? 1;
@@ -114,8 +146,9 @@ export function startFakeApi({
       if (!Object.keys(tickets).length) return [400, "tickets_required"];
       if (Object.keys(tickets).some((id) => !(id in def.ticketPrices))) return [400, "invalid_ticket"];
       const total = Object.values(tickets).reduce((a, b) => a + b, 0);
-      const price = Object.entries(tickets).reduce((sum, [id, q]) => sum + def.ticketPrices[id] * q, 0);
-      return { spots: total, price, duration: def.duration, tickets };
+      const full = Object.entries(tickets).reduce((sum, [id, q]) => sum + def.ticketPrices[id] * q, 0);
+      const price = total >= VOLUME_TICKETS ? Math.round(full * 0.9) : full;
+      return { spots: total, price, compared: full, duration: def.duration, tickets };
     }
     return { spots: 1, price: def.price, duration: def.duration };
   };
@@ -143,7 +176,7 @@ export function startFakeApi({
     const nights = (Date.parse(to) - start) / DAY;
     if (!Number.isInteger(nights) || nights < 1 || !isLocalMidnight(start) || start <= Date.now()) return undefined;
     const end = start + nights * DAY;
-    const overlaps = live(def).some((b) => Date.parse(b.slotStart) < end && Date.parse(b.slotStart) + nightsOf(b.duration) * DAY > start);
+    const overlaps = live(def).some((b) => Date.parse(b.slotStart) < end && Date.parse(b.slotStart) + b.slotNights * DAY > start);
     return overlaps ? undefined : { startTime: iso(start), nights };
   };
   const localDate = (ms) => new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
@@ -236,15 +269,19 @@ export function startFakeApi({
       if (!body?.from || !body?.to) return fail(400, "invalid_request", "from and to are required");
       if (def.type === "days") {
         if (m[3] === "dates") {
-          // Like the real API: single days, counted in UTC, only a hint.
+          // Like the real API: the single days of the window, counted in UTC, today and past days
+          // included. Only a hint: a stay can start only after now, in the company's zone.
+          const from = new Date(Date.parse(body.from));
+          const to = Date.parse(body.to);
+          if (Number.isNaN(from.getTime()) || Number.isNaN(to)) return fail(400, "invalid_request", "from and to must be RFC 3339 times");
           const days = [];
-          for (let d = 1; d <= 10; d++) days.push(new Date(Date.now() + d * DAY).toISOString().slice(0, 10));
+          for (let t = Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate()); t <= to && days.length < 62; t += DAY) days.push(iso(t).slice(0, 10));
           return send(200, { timeZone: TIME_ZONE, dates: { [RESOURCE_ID]: days } });
         }
         const free = stay(def, body.from, body.to);
         if (!free) return fail(404, "no_record_found", "No available times found");
         const amount = def.price * free.nights;
-        return send(200, { timeZone: TIME_ZONE, times: { [RESOURCE_ID]: [{ startTime: free.startTime, duration: `P${free.nights}D`, price: { amount, currency: "EUR" } }] } });
+        return send(200, { timeZone: TIME_ZONE, times: { [RESOURCE_ID]: [{ startTime: free.startTime, duration: `P${free.nights}D`, price: { amount, comparedAmount: amount, currency: "EUR" } }] } });
       }
       const picked = choice(def, body);
       if (Array.isArray(picked)) return fail(picked[0], picked[1]);
@@ -260,7 +297,15 @@ export function startFakeApi({
         : {};
       return send(200, {
         timeZone: TIME_ZONE,
-        times: { [RESOURCE_ID]: inWindow.map((s) => ({ startTime: s.startTime, duration: picked.duration, price: { amount: picked.price, currency: "EUR" }, ...places(s), ...perTicket })) },
+        times: {
+          [RESOURCE_ID]: inWindow.map((s) => ({
+            startTime: s.startTime,
+            duration: picked.duration,
+            price: { amount: picked.price, comparedAmount: picked.compared ?? picked.price, currency: "EUR" },
+            ...places(s),
+            ...perTicket,
+          })),
+        },
       });
     }
 
@@ -271,10 +316,10 @@ export function startFakeApi({
         return fail(400, "invalid_request", "companyID, serviceID, resourceID, startTime and spots are required"), undefined;
       }
       if (def.type === "days") {
-        const nights = nightsOf(b.duration);
-        if (!nights || b.spots !== 1) return fail(400, "invalid_request", "a stay books duration P<nights>D and spots 1"), undefined;
+        const nights = msOf(b.duration) / DAY;
+        if (!Number.isInteger(nights) || nights < 1 || b.spots !== 1) return fail(400, "invalid_request", "a stay books duration P<nights>D and spots 1"), undefined;
         if (!stay(def, b.startTime, iso(Date.parse(b.startTime) + nights * DAY))) return fail(409, "no_times_available", "No time available"), undefined;
-        return { def, picked: { spots: 1, price: def.price * nights, duration: `P${nights}D` } };
+        return { def, picked: { spots: 1, price: def.price * nights, duration: `P${nights}D`, nights } };
       }
       const picked = choice(def, b);
       if (Array.isArray(picked)) return fail(picked[0], picked[1]), undefined;
@@ -289,15 +334,16 @@ export function startFakeApi({
       const checked = check(body);
       if (!checked) return;
       const code = decodeURIComponent(m[1]);
-      // Like the real API: an unknown code is a 200 with canApply false.
+      // Like the real API: a code no plugin can use is a 200 with canApply false and an empty
+      // answer, price 0 included. Only a code that applies has a price.
       const canApply = code === FAKE_CODE;
       return send(200, {
         canApply,
-        price: discounted(checked.picked.price, code),
+        price: canApply ? discounted(checked.picked.price, code) : 0,
         pluginNameSpace: canApply ? "promocodes" : "",
         clientID: "00000000-0000-0000-0000-000000000000",
         clientEmail: "",
-        pluginResponse: {},
+        pluginResponse: canApply ? {} : null,
       });
     }
     if (req.method === "POST" && p === "/client/bookings") {
@@ -313,9 +359,11 @@ export function startFakeApi({
       const price = discounted(picked.price, body.code);
       const servicePolicy = policyOf(def);
       const start = Date.parse(body.startTime);
-      // A stay's check-in (15:00) and check-out (11:00) times are applied when it is booked.
+      // A stay's check-in (15:00) and check-out (11:00) times are applied when it is booked, to its
+      // start and to its duration, as the real API does (2 nights: P1DT20H).
       const startTime = def.type === "days" ? iso(start + 15 * HOUR) : body.startTime;
-      const endTime = def.type === "days" ? iso(start + nightsOf(picked.duration) * DAY + 11 * HOUR) : iso(start + hoursOf(picked.duration) * HOUR);
+      const endTime = def.type === "days" ? iso(start + picked.nights * DAY + 11 * HOUR) : iso(start + msOf(picked.duration));
+      const duration = def.type === "days" ? isoDuration(Date.parse(endTime) - Date.parse(startTime)) : picked.duration;
       const accessToken = randomBytes(32).toString("base64url");
       const id = randomUUID();
       const toPay = servicePolicy === "prepayment" && price > 0;
@@ -326,7 +374,7 @@ export function startFakeApi({
         resourceID: RESOURCE_ID,
         startTime,
         endTime,
-        duration: picked.duration,
+        duration,
         type: def.type,
         spots: picked.spots,
         ...(picked.tickets ? { tickets: Object.fromEntries(Object.entries(picked.tickets).map(([t, q]) => [t, { spots: q, price: def.ticketPrices[t] * q }])) } : {}),
@@ -341,6 +389,7 @@ export function startFakeApi({
       };
       // The slot the booking holds (a stay's check-in time differs from it); not part of the answer.
       Object.defineProperty(booking, "slotStart", { value: body.startTime, enumerable: false });
+      Object.defineProperty(booking, "slotNights", { value: picked.nights ?? 0, enumerable: false });
       bookings.set(accessToken, booking);
       return send(200, booking);
     }
@@ -353,7 +402,9 @@ export function startFakeApi({
       if (req.method === "GET" && !m[3]) {
         // The flags come from the Booking Rules plugin, for future confirmed bookings only.
         const open = bookingRules && Date.parse(booking.startTime) > Date.now() && booking.status === "confirmed";
-        const { accessToken: _token, paymentURL: _url, confirmAt: _at, ...shown } = booking;
+        const { accessToken: _token, paymentURL: _url, confirmAt: _at, paymentExpiresAt, ...shown } = booking;
+        // Like the real API, the payment deadline is answered only while the booking is pending.
+        if (booking.status === "pending" && paymentExpiresAt) shown.paymentExpiresAt = paymentExpiresAt;
         return send(200, {
           ...shown,
           reschedulingAllowed: open,

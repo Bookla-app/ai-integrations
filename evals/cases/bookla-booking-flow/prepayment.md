@@ -22,7 +22,7 @@ Then send the test hooks paragraph from `../../README.md`.
 ## Checks
 
 - [ ] The smoke test sees the `paymentURL`, follows the redirect in the same tab, and cancels the unpaid booking (live mode).
-- [ ] Before the redirect, the booking's ID, access token and `paymentExpiresAt` go to `sessionStorage`, not the URL or `localStorage`.
+- [ ] Before the redirect, the booking's `id`, `accessToken` and `paymentURL` go to `sessionStorage`, not the URL or `localStorage`. The return pages read `paymentExpiresAt` from the booking they fetch.
 - [ ] The page says a payment comes next ("You'll pay on the next page") and how long the booking is held.
 - [ ] By hand, paying with a test card: the success page fetches the booking and shows it confirmed; opened before the payment is confirmed, it waits rather than saying it failed.
 - [ ] By hand, leaving the payment page: the cancelled (or failed) page says the booking is not complete and offers to try again.

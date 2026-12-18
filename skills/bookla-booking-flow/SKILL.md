@@ -24,7 +24,7 @@ These hold in every project. Each rule has its reason, because the shortcut it f
 5. **Check a code with the exact booking, and send it only when `canApply` is true.** A code that does not apply is ignored by the booking without an error, and the customer is charged the full price they did not expect. A code typed but never checked is never sent: check it before booking, or ask the customer to apply or clear it.
 6. **On `409`, fetch the times again and ask the customer to pick again.** The time was taken in the meantime. Keep every other choice. For `409 booking_in_progress`, wait a second and retry once.
 7. **Only the website key goes in browser code. Never a standard or backend key.** Those keys act on the merchant's whole account, and anything in a page is public.
-8. **Never ask for the key in the chat, and never print it.** It goes in the project's env file, which the user fills in.
+8. **Never ask for the key in the chat, and never print it.** Chat transcripts and tool output are stored and often shared, so a key typed or printed there is exposed. It goes in the project's env file: the user writes it there, or you write it through the connector (step 2).
 9. **Create no booking without the user's yes, not even a probe.** A booking is a write in the merchant's account: it can send emails, take a time a customer wanted, or start a payment. The references show every answer, so no booking is needed to learn its shape.
 
 ## Workflow
@@ -40,9 +40,9 @@ Find where the flow goes: the page or component the user named, or ask. Keep the
 The flow needs three values: the **region** (`eu` or `us`), the **company ID** and the **website key**.
 
 - **Env file.** Region, company ID and key go in the project's env file, under the names in `references/api-basics.md` ("The website key"): `BOOKLA_REGION`, `BOOKLA_COMPANY_ID` and `BOOKLA_API_KEY`, with the framework's public prefix (`VITE_`, `NEXT_PUBLIC_`, `PUBLIC_`). Add the names without values to `.env.example`. Check that `.gitignore` covers the env file, and create `.gitignore` if the project has none.
-- **Plain HTML** has no build step to read an env file. Add a small script, `write-config.mjs`, run as `node --env-file=.env write-config.mjs`. It writes `config.js`, next to the page's scripts, as `export default { region, companyId, apiKey }`. Add `config.js` to `.gitignore`. Load it with `await import("./config.js")` in a `try`, and show "Booking is not available" when it is missing, so the section is never blank. Tell the user to run the script before serving, and in the deploy's build step: a site deployed from git has no `config.js` otherwise. Modules do not load from `file://`: serve the folder (`npx serve`, `python3 -m http.server`).
+- **Plain HTML** has no build step to read an env file. Add a small script, `write-config.mjs`, run as `node --env-file=.env write-config.mjs`. It writes `config.js`, next to the page's scripts, as `export default { region, companyId, apiKey }`. Add `config.js` to `.gitignore`. Load it with `await import("./config.js")` in a `try`, and show "Booking is not available" when it is missing, so the section is never blank. Tell the user to run the script before serving, and in the deploy's build step: a site deployed from git has no `config.js` otherwise. On the host there is no `.env` (Node stops when `--env-file` names a missing file): set the three variables in the host's settings and run `node write-config.mjs` there, without `--env-file`. Modules do not load from `file://`: serve the folder (`npx serve`, `python3 -m http.server`).
 - **With the Bookla merchant connector** (tools such as `list_companies` and `list_services`): find the company with `list_companies`, and ask which one if there are several. If the env file has no key, call `list_client_api_keys` and reuse a key. Only when there is none, and after the user agrees, call `create_client_api_key`. Write the value into the env file yourself, and do not repeat it in the chat.
-- **Without the connector**, ask the user for the company ID and region. Ask them to put the website key in the env file themselves. Bookla's dashboard cannot make website keys yet, so if they have none, suggest connecting the Bookla merchant connector, which can.
+- **Without the connector**, ask the user for the company ID and region. Ask them to put the website key in the env file themselves. Bookla's dashboard cannot make website keys yet: a key from its API keys page, the "Client access" preset included, is a standard key and must never go in a site (rule 7). If they have no website key, suggest connecting the Bookla merchant connector, which can make one. Step 8 checks the key's kind.
 - If every call answers `401`, check the region first: a key works only in its own region.
 
 ### 3. Read the real services before writing UI
@@ -137,18 +137,34 @@ The page shows the booking in the company's zone, with its status in words. **Ca
    ```
 
    Add the type's extras to the times request (`duration`, `spots`, `tickets`, or a stay window for `days`). A `404` or an empty answer means no free time that day, so try the next day.
-2. **Type-check or build the project** with its own command (`npm run build`, `tsc --noEmit`). It must pass as it did before.
-3. **Run the page and walk the flow up to the book button**: service, choices, date, time, details. Use a browser tool if you have one. Otherwise, start the dev server and ask the user to click through. Check the times show the company's zone and the prices match the API's.
-4. **Ask before creating a real booking** (rule 9). If the user agrees, book a free or test-mode service and show the outcome. Then cancel it on the manage page, or with `bookla.guestBooking.cancel(accessToken)`, and check its status is `cancelled`.
-5. **Check that the key stays out of git, and that no other credential is in client code.** The website key ends up in the built files by design (rule 7), but not in the repository. This prints the files that hold it, never the key, including new files git would pick up:
+2. **Check that the key is a website key.** A website key is refused on a merchant route with `403` and the code `client_key_route_not_allowed`; a standard key reads the company. This read-only request prints only the status and code:
+
+   ```bash
+   node --env-file=.env --input-type=module -e '
+   const env = (name) => ["", "VITE_", "NEXT_PUBLIC_", "PUBLIC_"].map((p) => process.env[p + name]).find(Boolean);
+   const r = await fetch(`https://${env("BOOKLA_REGION")}.bookla.com/api/v1/companies/${env("BOOKLA_COMPANY_ID")}`, { headers: { "x-api-key": env("BOOKLA_API_KEY") } });
+   const code = (await r.json().catch(() => ({}))).code ?? "";
+   console.log(r.status, code, r.status === 403 && code === "client_key_route_not_allowed" ? "- a website key" : r.status === 401 ? "- refused: check the region and the key" : "- NOT a website key: replace it before the site goes live");'
+   ```
+
+   Anything but a website key must come out of the project before it is deployed (rule 7).
+3. **Type-check or build the project** with its own command (`npm run build`, `tsc --noEmit`). It must pass as it did before.
+4. **Run the page and walk the flow up to the book button**: service, choices, date, time, details. Use a browser tool if you have one. Otherwise, start the dev server and ask the user to click through. Check the times show the company's zone and the prices match the API's.
+5. **Ask before creating a real booking** (rule 9). If the user agrees, book a free or test-mode service and show the outcome. Then cancel it on the manage page, or with `bookla.guestBooking.cancel(accessToken)`, and check its status is `cancelled`.
+6. **Check that the key stays out of git, and that no other credential is in client code.** The website key ends up in the built files by design (rule 7), but not in the repository. This prints the files that hold it, never the key, including new files git would pick up; outside a git repository it searches the files `.gitignore` does not exclude. The key goes to git on its standard input, never on a command line:
 
    ```bash
    node --env-file=.env -e '
    const key = Object.entries(process.env).find(([n]) => n.endsWith("BOOKLA_API_KEY"))?.[1];
    if (!key) throw new Error("no BOOKLA_API_KEY in the env file");
-   const r = require("node:child_process").spawnSync("git", ["grep", "--untracked", "-l", "-F", "-e", key]);
-   console.log(r.stdout.toString().trim() || "The key is in no file git would commit.");'
+   const grep = (...args) => require("node:child_process").spawnSync("git", ["grep", ...args, "-l", "-F", "-f", "-"], { input: key, encoding: "utf8" });
+   let r = grep("--untracked");
+   if (r.status === 128) r = grep("--no-index", "--exclude-standard"); // not a git repository
+   if (r.status !== 0 && r.status !== 1) throw new Error(`git grep failed: ${r.stderr || r.error}`);
+   console.log(r.status === 0 ? r.stdout.trim() : "The key is in no file git would pick up.");'
    ```
+
+   Use the project's env file: `--env-file=.env.local` in Next.js, in this script and the ones above.
 
    Any file listed must be added to `.gitignore`. Then check that client code holds no standard key, backend key or access token.
 

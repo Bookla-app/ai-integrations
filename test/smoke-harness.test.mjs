@@ -289,11 +289,18 @@ test("flexible: each length has its price, an unpriced one answers 409, and the 
   try {
     const s = FAKE_SERVICES.flexible;
     assert.equal((await timesOf(fake, s, {})).status, 400);
+    assert.equal((await timesOf(fake, s, { duration: "2 hours" })).body.code, "invalid_duration");
     assert.equal((await timesOf(fake, s, { duration: "PT3H" })).body.code, "flexible_unhandled_duration");
     const slot = firstSlot(await timesOf(fake, s, { duration: "PT2H" }));
-    assert.deepEqual([slot.duration, slot.price.amount], ["PT2H", 5000]);
+    assert.deepEqual([slot.duration, slot.price.amount, slot.price.comparedAmount], ["PT2H", 5000, 5000]);
     const booked = await book(fake, s, { startTime: slot.startTime, spots: 1, duration: "PT2H" });
     assert.deepEqual([booked.status, booked.body.duration, booked.body.price], [200, "PT2H", 5000]);
+    // Any ISO 8601 form of a length is read, and answered in the API's own form.
+    const minutes = firstSlot(await timesOf(fake, s, { duration: "PT120M" }));
+    assert.deepEqual([minutes.duration, minutes.price.amount], ["PT2H", 5000]);
+    const other = (await timesOf(fake, s, { duration: "PT60M" })).body.times["00000000-0000-4000-8000-000000000020"][1];
+    const inMinutes = await book(fake, s, { startTime: other.startTime, spots: 1, duration: "PT60M" });
+    assert.deepEqual([inMinutes.status, inMinutes.body.duration, inMinutes.body.price], [200, "PT1H", 3000]);
   } finally {
     await fake.close();
   }
@@ -314,18 +321,22 @@ test("group: the price is per place, places left fall after a booking, and more 
   }
 });
 
-test("ticket: the price is the tickets' sum, and spots must be their total", async () => {
+test("ticket: the price is the API's (10% off three or more tickets), and spots must be their total", async () => {
   const fake = await startFakeApi();
   try {
     const s = FAKE_SERVICES.ticket;
     const tickets = { "00000000-0000-4000-8000-000000000031": 2, "00000000-0000-4000-8000-000000000032": 1 };
     assert.equal((await timesOf(fake, s, {})).body.code, "tickets_required");
+    // Two tickets: the sum of their prices.
+    const two = firstSlot(await timesOf(fake, s, { tickets: { "00000000-0000-4000-8000-000000000031": 1, "00000000-0000-4000-8000-000000000032": 1 } }));
+    assert.deepEqual([two.price.amount, two.price.comparedAmount], [3000, 3000]);
+    // Three: a ticket-volume discount, so the total is not the ticket prices multiplied and added up.
     const slot = firstSlot(await timesOf(fake, s, { tickets }));
-    assert.equal(slot.price.amount, 5000);
+    assert.deepEqual([slot.price.amount, slot.price.comparedAmount], [4500, 5000]);
     assert.equal(slot.ticketPrices["00000000-0000-4000-8000-000000000031"].amount, 2000);
     assert.equal((await book(fake, s, { startTime: slot.startTime, tickets, spots: 2 })).status, 400);
     const booked = await book(fake, s, { startTime: slot.startTime, tickets, spots: 3 });
-    assert.deepEqual([booked.status, booked.body.spots, booked.body.price], [200, 3, 5000]);
+    assert.deepEqual([booked.status, booked.body.spots, booked.body.price], [200, 3, 4500]);
   } finally {
     await fake.close();
   }
@@ -347,9 +358,18 @@ test("days: a stay answers only for whole days from a local midnight, overlaps a
     assert.equal(booked.status, 200);
     assert.equal(Date.parse(booked.body.startTime) - Date.parse(from), 15 * 3600_000);
     assert.equal(Date.parse(booked.body.endTime) - Date.parse(from), 2 * 86400_000 + 11 * 3600_000);
+    // As the real API answers it: two nights from 15:00 to 11:00.
+    assert.equal(booked.body.duration, "P1DT20H");
+    const guest = await fetch(`${fake.url}/public/companies/${FAKE_COMPANY_ID}/bookings/access/${encodeURIComponent(booked.body.accessToken)}`).then((r) => r.json());
+    assert.equal(guest.duration, "P1DT20H");
     const nextDay = new Date(Date.parse(from) + 86400_000).toISOString().replace(".000Z", "Z");
     const overlap = await timesOf(fake, s, { from: nextDay, to: new Date(Date.parse(nextDay) + 86400_000).toISOString().replace(".000Z", "Z") });
     assert.equal(overlap.status, 404);
+    // The dates are the window's UTC days, today and past days included: only a hint.
+    const today = new Date().toISOString().slice(0, 10);
+    const yesterday = new Date(Date.now() - 86400_000).toISOString().slice(0, 10);
+    const dates = await post(fake, `/client/companies/${FAKE_COMPANY_ID}/services/${s.id}/dates`, { from: `${yesterday}T00:00:00Z`, to: `${today}T23:59:59Z` });
+    assert.deepEqual(dates.body.dates["00000000-0000-4000-8000-000000000020"], [yesterday, today]);
   } finally {
     await fake.close();
   }
@@ -364,7 +384,8 @@ test("codes: the fake code applies, an unknown one is canApply false, and a book
     const good = await post(fake, `/client/codes/${FAKE_CODE}/validate`, request);
     assert.deepEqual([good.status, good.body.canApply, good.body.price], [200, true, 3600]);
     const unknown = await post(fake, "/client/codes/smoke10/validate", request);
-    assert.deepEqual([unknown.status, unknown.body.canApply], [200, false]);
+    // As the real API answers it: an empty answer, price 0, so a page must look at canApply.
+    assert.deepEqual([unknown.status, unknown.body.canApply, unknown.body.price, unknown.body.pluginResponse], [200, false, 0, null]);
     const ignored = await book(fake, s, { startTime: slot.startTime, spots: 1, code: "NOPE" });
     assert.equal(ignored.body.price, 4000);
     const other = (await timesOf(fake, s, {})).body.times["00000000-0000-4000-8000-000000000020"][0];
@@ -388,9 +409,14 @@ test("prepayment: pending with a paymentURL; the fake checkout confirms after a 
     assert.equal(paid.status, 302);
     assert.equal(paid.headers.get("location"), "http://127.0.0.1:1/success.html?result=success");
     const guest = `${fake.url}/public/companies/${FAKE_COMPANY_ID}/bookings/access/${encodeURIComponent(booked.accessToken)}`;
-    assert.equal((await fetch(guest).then((r) => r.json())).status, "pending");
+    const pending = await fetch(guest).then((r) => r.json());
+    assert.equal(pending.status, "pending");
+    assert.equal(pending.paymentExpiresAt, booked.paymentExpiresAt);
     await new Promise((resolve) => setTimeout(resolve, 2600));
-    assert.equal((await fetch(guest).then((r) => r.json())).status, "confirmed");
+    const confirmed = await fetch(guest).then((r) => r.json());
+    assert.equal(confirmed.status, "confirmed");
+    // Once it is not pending, the real API answers no payment deadline.
+    assert.equal(confirmed.paymentExpiresAt, undefined);
     const left = await fetch(`${booked.paymentURL}/cancel`, { redirect: "manual" });
     assert.match(left.headers.get("location"), /result=cancelled/);
   } finally {

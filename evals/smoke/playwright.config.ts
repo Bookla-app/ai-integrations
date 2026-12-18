@@ -50,6 +50,9 @@ export default defineConfig({
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   use: {
     baseURL: env.siteUrl,
+    // The browser runs far from the companies' zones: a page that builds day windows or formats
+    // times in the browser's zone, not the company's, shows the wrong day's times and fails.
+    timezoneId: "America/Los_Angeles",
     // Live runs keep no trace: it would hold the demo company's key.
     trace: env.live ? "off" : "retain-on-failure",
     screenshot: "only-on-failure",
