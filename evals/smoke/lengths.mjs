@@ -34,8 +34,7 @@ export function lengthInWords(text) {
 
 /**
  * The length an option names, or NaN. An ISO 8601 value or data-* value first, then words with a
- * unit (text, value or data), and only last a bare number as minutes: a select's value "1" may be
- * an index, while its text "2 h" is not.
+ * unit (text, value or data). A bare number is never read: "1" may be an index, minutes or hours.
  * @param {LengthOption} option
  */
 export function readLength(option) {
@@ -47,9 +46,6 @@ export function readLength(option) {
   for (const s of [option.text, ...values]) {
     const ms = lengthInWords(s);
     if (Number.isFinite(ms) && ms > 0) return ms;
-  }
-  for (const s of [...values, option.text]) {
-    if (/^\s*\d+\s*$/.test(String(s ?? "")) && Number(s) > 0) return Number(s) * 60_000;
   }
   return NaN;
 }

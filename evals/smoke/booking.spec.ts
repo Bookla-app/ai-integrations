@@ -229,7 +229,8 @@ async function makeChoices(page: Page, service: Service, chosen: Chosen, seen: W
       expect(asked, "every length chosen asked Bookla for the service's default length, or was refused").toBe(false);
       // The site asks for the length only later, with the dates or the times. Choose the first in
       // the order: a readable length that is not the default, the first option or the one selected
-      // before, when there is one. The booking must then have it (checked at the end).
+      // before, when there is one. The booking must then have it (checked at the end) when the
+      // option's length can be read.
       await choose(order[0]);
       chosen.lateLabel = (items[order[0]].text || items[order[0]].value || "").trim();
       chosen.lateLength = readLength(items[order[0]]);
@@ -661,9 +662,14 @@ for (const kase of cases) {
       if (chosen.length !== undefined) {
         expect(length, "the booking has the length chosen, not the service's default").toBe(chosen.length);
       } else {
-        // The site asked for the length only after the choice: the booking must have it.
-        expect(length, `the booking has the service's default length, not the length chosen ("${chosen.lateLabel}")`).not.toBe(service.defaultLength);
-        if (Number.isFinite(chosen.lateLength)) expect(length, `the booking has the length chosen ("${chosen.lateLabel}")`).toBe(chosen.lateLength);
+        // The site asked for the length only after the choice: the booking must have it. Only an
+        // option whose length can be read tells what it is: without one, even the default may be
+        // the right length.
+        if (Number.isFinite(chosen.lateLength)) {
+          expect(length, `the booking has the length chosen ("${chosen.lateLabel}")`).toBe(chosen.lateLength);
+        } else {
+          notChecked(`the length option chosen ("${chosen.lateLabel}") has no length the test can read, so the booking's length was not checked: give each length option data-duration with its ISO 8601 length (such as PT1H30M)`);
+        }
       }
     }
     if (type === "group") {
