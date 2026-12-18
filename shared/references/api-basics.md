@@ -70,7 +70,7 @@ Never send the key and a token together. Where a route takes either, the key win
 - **Durations**: ISO 8601, for example `PT30M`, `PT1H`, `P1D`, `P2D`.
 - **Money**: integers in **hundredths of the currency unit, for every currency**, with an ISO 4217 currency code. `1050` with `EUR` is €10.50, and `105000` with `JPY` is ¥1,050 (not ¥105,000). Never add amounts of different currencies. A service with no currency set has no `price` on its times and no `currency` on its bookings.
 - **IDs**: UUID strings. A malformed ID is usually `400`, not `404`. The examples in these references use placeholders like `00000000-0000-4000-8000-000000000001`.
-- **Paging**: the customer's booking list takes `limit` and `offset` and answers with `total`, `limit` and `offset`. Other lists return everything.
+- **Paging**: the customer's booking list takes `limit` and `offset` and answers with `total`, `limit` and `offset`. The payments list returns the newest 100 (`client-area.md`). Other lists return everything.
 - **Bodies**: JSON, with `Content-Type: application/json`. Field names are camelCase, except the two recurring membership routes, which read snake_case (`memberships.md`).
 
 ## Errors

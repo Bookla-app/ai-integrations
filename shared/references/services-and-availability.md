@@ -69,10 +69,10 @@ The type decides the booking UI and what the times request needs.
 | `flexible` | A start time and a length | `duration`, for example `PT2H` | `duration`, `spots: 1` |
 | `group` | A start time and a number of places | `spots` | `spots` = places |
 | `ticket` | A start time and how many of each ticket | `tickets`: ticket ID to quantity | `tickets`, and `spots` = the total of tickets |
-| `days` | Check-in and check-out dates | `duration` in days, for example `P3D` for three nights | `duration`, `spots: 1` |
+| `days` | Check-in and check-out dates | Times: the whole stay as the window (see below). Dates: nothing extra | `duration` in days, for example `P3D` for three nights, and `spots: 1` |
 
 - **flexible**: offer lengths in steps of `settings.timeInterval` (or the steps the merchant names). A length the merchant's prices do not cover gets `409` ("Flexible service with unhandled duration"): drop that option.
-- **days**: the times request returns the possible check-in days as start times. The merchant's check-in and check-out times are applied when the booking is made: show the booking's `startTime` and `endTime` as the check-in and check-out. Before booking, show the chosen days and nights, not clock times.
+- **days**: the times and dates requests ignore `duration`. The dates route lists single free days, not stays. To check a stay, ask times with `from` = the start of the check-in day and `to` = the start of the check-out day, both in the company's time zone (`dayRangeInZone(checkIn, timeZone).from` and `dayRangeInZone(checkOut, timeZone).from`). The answer has at most one slot per resource: the whole stay, with its `price`. No slot (or `404`) means the stay is not free. Book with that slot's `startTime` and `duration` `P<nights>D`. The merchant's check-in and check-out times are applied when the booking is made: show the booking's `startTime` and `endTime` as the check-in and check-out. Before booking, show the chosen days and nights, not clock times.
 - **group** and **ticket**: the answer has places left (`spotsAvailable`), so the site can show "4 of 10 left".
 
 ## Resources

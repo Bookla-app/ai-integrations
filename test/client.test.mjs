@@ -344,7 +344,7 @@ const ROUTES = [
   ["guestBooking.reschedule", (c) => c.guestBooking.reschedule("tok", "t"), "none", "none"],
   ["guestBooking.cancel", (c) => c.guestBooking.cancel("tok"), "none", "none"],
   ["codes.validate", (c) => c.codes.validate("CODE", { serviceID: "s", resourceID: "r", startTime: "t", spots: 1 }), "key", "bearer"],
-  ["codes.validatePromoCode", (c) => c.codes.validatePromoCode({ code: "CODE" }), "key", "key"],
+  ["codes.validatePromoCode", (c) => c.codes.validatePromoCode({ code: "CODE", bookingAmount: 4000, currency: "EUR", bookingDate: "2026-06-16T07:00:00Z" }), "key", "key"],
   ["addons.forService", (c) => c.addons.forService("s"), "key", "key"],
   ["addons.validate", (c) => c.addons.validate("s", { items: [] }), "key", "key"],
   ["addons.forMembership", (c) => c.addons.forMembership("m"), "key", "key"],
@@ -434,11 +434,120 @@ test("guest reschedule and cancel send the bodies the platform reads", async () 
   assert.deepEqual(calls[2].body, {});
 });
 
-test("a 5xx on refresh keeps the tokens: a server blip is not a sign-out", async () => {
-  const { client } = makeClient({ answers: [{ status: 401, body: {} }, { status: 503, body: {} }] });
+test("a 5xx on refresh after a 401 throws that failure, not a 401, and keeps the tokens", async () => {
+  const { client } = makeClient({ answers: [{ status: 401, body: {} }, { status: 503, body: { code: "unavailable" } }] });
   await client.auth.setTokens(tokens());
-  await assert.rejects(client.account.profile(), (err) => err.status === 401);
+  await assert.rejects(client.account.profile(), (err) => err instanceof BooklaError && err.status === 503);
   assert.equal((await client.auth.getTokens())?.refreshToken, "refresh-1");
+  assert.equal(await client.auth.isSignedIn(), true);
+});
+
+test("a 5xx on the refresh before expiry: the access token is used while it still works", async () => {
+  const { client, calls } = makeClient({ answers: [{ status: 500, body: {} }, { body: { id: "p" } }] });
+  await client.auth.setTokens(tokens({ expiresAt: new Date(Date.now() + 5_000).toISOString() }));
+  assert.deepEqual(await client.account.profile(), { id: "p" });
+  assert.equal(calls[1].headers.Authorization, "Bearer access-1");
+  assert.equal((await client.auth.getTokens())?.refreshToken, "refresh-1");
+});
+
+test("a 5xx on the refresh of a token that has run out throws that failure and keeps the tokens", async () => {
+  const { client, calls } = makeClient({ answers: [{ status: 502, body: {} }] });
+  await client.auth.setTokens(tokens({ expiresAt: new Date(Date.now() - 1000).toISOString() }));
+  await assert.rejects(client.account.profile(), (err) => err instanceof BooklaError && err.status === 502);
+  assert.equal(calls.length, 1);
+  assert.equal((await client.auth.getTokens())?.refreshToken, "refresh-1");
+});
+
+/**
+ * A server that rotates refresh tokens: a refresh ends the old pair and issues the next one; a
+ * logout ends the pair it names. `hold(kind)` makes the next request of that kind wait for the
+ * returned release function: a refresh is processed at once and only its answer waits, a logout
+ * waits before it is processed.
+ */
+function rotatingServer() {
+  let issued = 1;
+  const live = new Set(["refresh-1"]);
+  const gates = {};
+  const hold = (kind) => {
+    let release;
+    gates[kind] = new Promise((resolve) => (release = resolve));
+    return () => release();
+  };
+  const take = (kind) => {
+    const gate = gates[kind];
+    delete gates[kind];
+    return gate;
+  };
+  const handler = async (req) => {
+    const bearer = String(req.headers.Authorization ?? "").replace(/^Bearer /, "");
+    if (req.url.endsWith("/client/auth/refresh")) {
+      const gate = take("refresh");
+      let answer = { status: 401, body: {} };
+      if (live.delete(bearer)) {
+        issued++;
+        live.add(`refresh-${issued}`);
+        answer = { body: tokens({ accessToken: `access-${issued}`, refreshToken: `refresh-${issued}` }) };
+      }
+      if (gate) await gate;
+      return answer;
+    }
+    if (req.url.endsWith("/client/auth/logout")) {
+      const gate = take("logout");
+      if (gate) await gate;
+      return live.delete(bearer) ? { status: 204 } : { status: 401, body: {} };
+    }
+    return { body: {} };
+  };
+  return { handler, live, hold };
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+test("signing out while a refresh is in flight ends the newest pair", async () => {
+  const server = rotatingServer();
+  const { client, calls } = makeClient({ answers: Array(10).fill(server.handler) });
+  await client.auth.setTokens(tokens());
+  const release = server.hold("refresh");
+  const refreshed = client.auth.refresh(); // the server turns refresh-1 into refresh-2; the answer waits
+  const signedOut = client.auth.signOut();
+  await settle();
+  release();
+  await refreshed;
+  assert.equal(await signedOut, true);
+  const logouts = calls.filter((c) => c.url.endsWith("/client/auth/logout"));
+  assert.deepEqual(logouts.map((c) => c.headers.Authorization), ["Bearer refresh-2"]);
+  assert.equal(server.live.size, 0, "no pair is left alive on the server");
+  assert.equal(await client.auth.getTokens(), null);
+});
+
+test("another tab signing out while this tab refreshes: the new pair is ended, not stored", async () => {
+  const server = rotatingServer();
+  let stored = tokens();
+  const store = { getTokens: () => stored, setTokens: (t) => { stored = t; } };
+  const tabA = makeClient({ answers: Array(10).fill(server.handler), options: store });
+  const tabB = makeClient({ answers: Array(10).fill(server.handler), options: store });
+  const release = server.hold("refresh");
+  const refreshed = tabB.client.auth.refresh(); // refresh-1 → refresh-2 on the server; the answer waits
+  await settle();
+  await tabA.client.auth.signOut(); // ends refresh-1, already gone: 401; the store is cleared
+  release();
+  assert.equal(await refreshed, null);
+  assert.equal(stored, null, "the shared store stays signed out");
+  assert.equal(server.live.size, 0, "the pair tab B got was ended");
+});
+
+test("a refresh that lands while signing out ends its new pair", async () => {
+  const server = rotatingServer();
+  const { client } = makeClient({ answers: Array(10).fill(server.handler) });
+  await client.auth.setTokens(tokens());
+  const release = server.hold("logout");
+  const signedOut = client.auth.signOut(); // logout(refresh-1) waits at the server
+  await settle();
+  assert.equal(await client.auth.refresh(), null); // refresh-1 → refresh-2, which is ended at once
+  release();
+  await signedOut;
+  assert.equal(server.live.size, 0);
+  assert.equal(await client.auth.getTokens(), null);
 });
 
 test("a 401 that lands after another call refreshed retries with the stored pair, without a second refresh", async () => {

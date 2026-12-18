@@ -138,7 +138,7 @@ These routes need the customer's access token (`client-login.md`) and only ever 
 - **Reschedule**: `PATCH /client/bookings/{bookingID}/reschedule` with `{ "startTime": "..." }`. The resource, length and price stay the same.
   - **The server does not check that the new time is free.** Fetch the times for the booking's own service, resource and length right before sending, offer only those, and send the chosen `startTime` unchanged. Do not count on a `409` to catch a taken time.
   - `403`: the business's rules do not allow a change now (for example less than 24 hours ahead). Rescheduling needs the business's Booking Rules plugin: without it, every reschedule answers `403`. Say so, and offer to cancel instead.
-  - A booking that is part of a repeating series also needs `recurringUpdateStrategy`: `single` (this one) or `upcoming` (this one and the ones after it). The booking does not say whether it is part of a series; a move without the strategy fails with `500 recurring_update_strategy_required`, so then ask which and send it again.
+  - A booking that is part of a repeating series also needs `recurringUpdateStrategy`: `single` (this one) or `upcoming` (this one and the ones after it). The booking does not say whether it is part of a series; a move without the strategy fails with `400 recurring_update_strategy_required`, so then ask which and send it again.
 
 ## Statuses
 

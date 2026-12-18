@@ -10,6 +10,8 @@ import { FAKE_API_KEY, FAKE_COMPANY_ID, startFakeApi } from "../evals/smoke/fake
 import { bookAndCancel } from "../evals/smoke/live-client.mjs";
 import { BUILT_IN_SITE, createSiteServer } from "../evals/smoke/serve.mjs";
 import { smokeEnv, smokeService } from "../evals/smoke/smoke-env.mjs";
+import { cancelConfirmText } from "../evals/smoke/site/cancel-text.js";
+import { formatMoney } from "../shared/assets/bookla-client.js";
 
 const SERVICE_ID = "00000000-0000-4000-8000-000000000010";
 const json = { "x-api-key": FAKE_API_KEY, "Content-Type": "application/json" };
@@ -237,4 +239,22 @@ test("the site server: the site's own config.js and client win; the built-in sit
     await own.close();
     await builtIn.close();
   }
+});
+
+test("the manage page's cancel question: refund rounded down, only for paid prepayment bookings", () => {
+  const money = (amount, currency) => formatMoney(amount, currency, "en-US");
+  const paid = { bookingPolicy: "prepayment", price: 4999, currency: "EUR", cancellationAllowed: true, cancellationRefundPercentage: 50 };
+  // Bookla refunds int(price) * percent / 100: 4999 at 50% is 2499, not 2500.
+  assert.equal(cancelConfirmText(paid, money), "Cancel this booking? You'll get €24.99 back (50%).");
+  assert.equal(cancelConfirmText({ ...paid, cancellationRefundPercentage: 100 }, money), "Cancel this booking? You'll get €49.99 back (100%).");
+  assert.equal(cancelConfirmText({ ...paid, cancellationRefundPercentage: 0 }, money), "Cancel this booking? You won't get a refund.");
+  // No Booking Rules plugin: the flag is false and nothing comes back, whatever the percentage says.
+  assert.equal(cancelConfirmText({ ...paid, cancellationAllowed: false }, money), "Cancel this booking? You won't get a refund.");
+  // Nothing was paid online: no money is mentioned.
+  for (const bookingPolicy of ["deposit", "instant", "confirmation"]) {
+    assert.equal(cancelConfirmText({ ...paid, bookingPolicy }, money), "Cancel this booking? This can't be undone.");
+  }
+  assert.equal(cancelConfirmText({ ...paid, price: 0 }, money), "Cancel this booking? This can't be undone.");
+  // A service without a currency: the amount is shown without a symbol.
+  assert.equal(cancelConfirmText({ ...paid, currency: undefined }, money), "Cancel this booking? You'll get 24.99 back (50%).");
 });

@@ -72,7 +72,7 @@ These routes take **no credential**: no key, no token. The copy-in client sends 
 - `reschedulingAllowed` is a real gate: without it the reschedule call answers `403`. A business without the Booking Rules plugin offers no rescheduling to guests.
 - `cancellationAllowed` is **not** a permission. The cancel call works for any future booking that is `confirmed` or `pending`, plugin or not; the rules only decide how much money comes back. So do not hide Cancel because the flag is `false`.
 - The refund: when `cancellationAllowed` is `true`, `cancellationRefundPercentage` (0 to 100) applies; when it is `false`, nothing is refunded. Mention money only when the booking was paid online: a `prepayment` booking with a price above 0. Under `instant`, `confirmation` or `deposit` nothing was paid online, even if the percentage is 100.
-- Show the refund as an amount in the confirm dialog: "Cancel this booking? You'll get €20.00 back (50%)", with `price × percentage / 100`. At 0 (or no rules), say "You won't get a refund".
+- Show the refund as an amount in the confirm dialog: "Cancel this booking? You'll get €20.00 back (50%)", with `price × percentage / 100` rounded down to a whole hundredth, as Bookla refunds it (4999 at 50% is 2499, €24.99). At 0 (or no rules), say "You won't get a refund".
 - The server checks again on submit. The flags can go stale while the page is open (a booking crosses the "24 hours before" line).
 
 ## Reschedule

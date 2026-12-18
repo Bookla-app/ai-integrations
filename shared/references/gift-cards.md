@@ -115,9 +115,9 @@ Errors are `400` with a message to show: the card was not found, the amount is m
 
 - **Balance**: `amount` minus the `amount` of each usage with status `used`. When the booking a usage paid for is cancelled, rejected or not paid, the usage becomes `cancelled` and its money returns to the card (or part of it, when the business refunds only part).
 - A usage with `subscriptionItemID` paid for a membership; others paid for bookings.
-- **What the list holds**: only paid cards, in these statuses: `active` (usable until `validUntil`), `refunded`, `inactive`. A card still waiting for its payment (`pending_payment`) or whose payment failed (`failed`) is not listed: a just-bought card appears once the payment is confirmed. `GET .../client/orders/{itemID}` returns one in any status.
+- **What the list holds**: only paid cards, in these statuses: `active` (usable until `validUntil`), `refunded`, `inactive`. A card still waiting for its payment (`pending_payment`) or whose payment failed (`failed`) is not listed: a just-bought card appears once the payment is confirmed.
 - Show the code with a copy button, the balance and the expiry date. The code is like cash: show it only to its owner.
-- `GET .../client/orders/{itemID}` returns one; `404` when it is not theirs.
+- `GET .../client/orders/{itemID}` returns one of the listed cards. It answers `404` for a card that is not theirs, and also for one whose payment is still pending or failed.
 
 ## Spending a card
 

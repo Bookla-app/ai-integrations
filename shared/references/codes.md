@@ -79,7 +79,7 @@ With the copy-in client, `bookla.codes.validate(code, request)` fills in `compan
 
 ## Check a promo code early
 
-`POST /companies/{companyID}/plugins/promocodes/client/validate` checks a promo code alone, before a time is chosen, for example to show "20% off" on a services page:
+`POST /companies/{companyID}/plugins/promocodes/client/validate` checks a promo code alone, before a time is chosen, for example to show "20% off" on a services page. `bookingAmount` (above 0, in hundredths of the currency unit), `currency` and `bookingDate` are required; without one of them the answer is `400`:
 
 ```json
 {

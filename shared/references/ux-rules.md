@@ -47,7 +47,7 @@ One step at a time, with a visible summary of what is chosen so far, and a way b
 | `flexible` | A length picker (steps of `settings.timeInterval`, or the lengths the business names); fetch dates and times with that `duration` | Free times for that length, each with its price | Start and end |
 | `group` | A places stepper starting at 1; fetch with `spots` | Each time shows the places left (`spotsAvailable`); the stepper's maximum is the chosen time's `spotsAvailable` | Places, and the price from the answer |
 | `ticket` | A quantity stepper per ticket type in `tickets`, by name; fetch with the non-zero `tickets` | Each time shows its price per type (`ticketPrices`) and the places left | Quantity per type and the total from the answer, never multiplied in the page |
-| `days` | A check-in date (calendar of free days) and the number of nights; fetch with `duration` `P<nights>D` | No time grid: the chosen day usually has one start, so select it; if it has none, the stay is not free | Check-in and check-out dates and the price for the stay; after booking, the booking's `startTime` and `endTime` give the check-in and check-out times |
+| `days` | A check-in date (calendar of free days; the dates route lists single free days, not stays) and the number of nights | No time grid: ask times for the whole stay, check-in day to check-out day (`services-and-availability.md`). One slot per resource is the stay with its price; none means the stay is not free | Check-in and check-out dates and the price for the stay; after booking, the booking's `startTime` and `endTime` give the check-in and check-out times |
 
 Other rules for the flow:
 

@@ -316,7 +316,7 @@ export const BOOKLA_CLIENT_VERSION = "0.1.0";
  * @property {string} endTime
  * @property {string} duration
  * @property {number} price
- * @property {string} currency
+ * @property {string} [currency] Missing when the service has no currency set.
  * @property {number} spots
  * @property {ServiceType} type
  * @property {BookingPolicy} bookingPolicy
@@ -351,7 +351,7 @@ export const BOOKLA_CLIENT_VERSION = "0.1.0";
  * @typedef {object} CodeCheckResult
  * @property {boolean} canApply
  * @property {number} price The booking price with the code, in hundredths of the currency unit.
- * @property {string} [clientID] Set when only this client may use the code.
+ * @property {string} [clientID] The customer the code belongs to; the nil UUID (all zeros) when it has no owner and on every canApply false.
  * @property {string} [clientEmail]
  * @property {string} [pluginNameSpace] Which kind of code it is, for example `discounts`, `giftcards` or `subscription`.
  * @property {unknown} [pluginResponse]
@@ -361,9 +361,9 @@ export const BOOKLA_CLIENT_VERSION = "0.1.0";
  * @typedef {object} PromoCodeCheckRequest
  * @property {string} code
  * @property {string[]} [serviceIDs]
- * @property {number} [bookingAmount] Minor units.
- * @property {string} [bookingDate] RFC 3339.
- * @property {string} [currency]
+ * @property {number} bookingAmount Required: the price to discount, in hundredths of the currency unit, above 0.
+ * @property {string} bookingDate Required: when the booking would start, RFC 3339.
+ * @property {string} currency Required: the ISO 4217 code of bookingAmount.
  * @property {string} [clientID]
  */
 /**
@@ -380,7 +380,7 @@ export const BOOKLA_CLIENT_VERSION = "0.1.0";
  * @property {string} id
  * @property {string} name
  * @property {string} [description]
- * @property {number} priceCents Minor units.
+ * @property {number} priceCents Hundredths of the currency unit.
  * @property {string} currency
  * @property {number} [taxPercent]
  * @property {boolean} [taxInclusive]
@@ -443,7 +443,7 @@ export const BOOKLA_CLIENT_VERSION = "0.1.0";
 /**
  * Prices of an add-on choice.
  * @typedef {object} AddonCheckResult
- * @property {boolean} valid False with zero totals when the add-ons plugin is off.
+ * @property {boolean} valid Whether the selection is valid. (With the add-ons plugin off, the call fails instead.)
  * @property {number} subtotal
  * @property {number} tax
  * @property {number} total
@@ -631,7 +631,7 @@ export const BOOKLA_CLIENT_VERSION = "0.1.0";
  * @property {string} type The plugin that took the code, for example `giftcards`.
  * @property {string} code Masked, safe to show.
  * @property {string} [reference]
- * @property {number} amount Minor units, tax included.
+ * @property {number} amount Hundredths of the currency unit, tax included.
  * @property {number} remainingBalance
  * @property {string} currency
  */
@@ -907,6 +907,8 @@ export function createBooklaClient(options) {
         });
     /** @type {Promise<BooklaTokens | null> | null} */
     let refreshing = null;
+    /** Above 0 while signOut runs: a refresh that lands then ends its new pair instead of storing it. */
+    let signingOut = 0;
     /**
      * Sends one HTTP request with exactly one credential.
      * @param {HttpMethod} method The HTTP method.
@@ -938,6 +940,14 @@ export function createBooklaClient(options) {
     }
     /**
      * Gets a new token pair with the refresh token. Concurrent callers share one refresh.
+     *
+     * A refused refresh (400, 401, 403) means the session ended: the stored pair is forgotten, unless
+     * another tab or client stored a newer one meanwhile. Any other failure (a server error, no
+     * network) is thrown as it is and the tokens are kept: a blip is not a sign-out.
+     *
+     * Known limit across tabs that share a store: when one tab's refresh is refused before the tab that
+     * won has stored its new pair, the customer is signed out and signs in again. Closing that needs
+     * cross-tab locking, which this client does not do.
      * @returns {Promise<BooklaTokens | null>} The new pair, or null when there is none (signed out, or the refresh was refused).
      */
     function refreshTokens() {
@@ -955,10 +965,18 @@ export function createBooklaClient(options) {
                         if (latest && latest.refreshToken && latest.refreshToken !== current.refreshToken)
                             return latest;
                         await writeTokens(null);
+                        return null;
                     }
-                    return null;
+                    return parseResponse(res);
                 }
-                const fresh = /** @type {BooklaTokens} */ ((await res.json()));
+                const fresh = await parseResponse(res);
+                // The customer may have signed out (here or in another tab) while this refresh ran. Then the
+                // new pair must not be stored: end it on the server and keep what the store holds now.
+                const latest = await readTokens();
+                if (signingOut > 0 || !latest || latest.refreshToken !== current.refreshToken) {
+                    await send("POST", baseUrl + ENDPOINTS["auth.signOut"][1], { bearer: fresh.refreshToken }, undefined).catch(() => undefined);
+                    return signingOut > 0 ? null : latest;
+                }
                 await writeTokens(fresh);
                 return fresh;
             })().finally(() => {
@@ -988,8 +1006,19 @@ export function createBooklaClient(options) {
             return parseResponse(await send(method, url, { bearer: tokens.refreshToken }, params.body));
         }
         let tokens = await readTokens();
-        if (tokens && isExpired(tokens))
-            tokens = await refreshTokens();
+        if (tokens && isExpired(tokens)) {
+            const stored = tokens;
+            try {
+                tokens = await refreshTokens();
+            }
+            catch (err) {
+                // Bookla could not refresh (a server error, no network); the tokens are kept. Use the access
+                // token while it still works, otherwise report that failure, not a sign-out.
+                if (hasRunOut(stored))
+                    throw err;
+                tokens = stored;
+            }
+        }
         if (!tokens) {
             if (auth === "token")
                 throw notSignedIn();
@@ -1196,6 +1225,7 @@ export function createBooklaClient(options) {
         },
         /**
          * Gets a new token pair now. The client also does this by itself when a token runs out.
+         * Throws a BooklaError (status 0 or 5xx) when Bookla could not answer; the tokens are kept then.
          * @returns {Promise<BooklaTokens | null>} The new tokens, or null when the customer is signed out.
          */
         refresh: () => refreshTokens(),
@@ -1204,6 +1234,11 @@ export function createBooklaClient(options) {
          * @returns {Promise<boolean>} True when the server confirmed.
          */
         signOut: async () => {
+            // A refresh already on its way would store a newer pair after this: wait for it, so the pair
+            // ended below is the newest one.
+            if (refreshing)
+                await refreshing.catch(() => null);
+            signingOut++;
             try {
                 await call("auth.signOut");
                 return true;
@@ -1213,6 +1248,7 @@ export function createBooklaClient(options) {
             }
             finally {
                 await writeTokens(null);
+                signingOut--;
             }
         },
         /**
@@ -1592,6 +1628,17 @@ function isExpired(tokens) {
         return false;
     const at = Date.parse(tokens.expiresAt);
     return !Number.isNaN(at) && at - REFRESH_MARGIN_MS <= Date.now();
+}
+/**
+ * Whether the access token has really run out (no margin).
+ * @param {BooklaTokens} tokens The stored tokens.
+ * @returns {boolean} True when the access token can no longer be used.
+ */
+function hasRunOut(tokens) {
+    if (!tokens.expiresAt)
+        return false;
+    const at = Date.parse(tokens.expiresAt);
+    return !Number.isNaN(at) && at <= Date.now();
 }
 /**
  * The error for a customer route called while signed out.

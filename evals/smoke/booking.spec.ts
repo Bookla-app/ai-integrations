@@ -3,9 +3,10 @@
 // API, that the booking really is cancelled.
 //
 // The site marks its controls with data-testid attributes (the contract in evals/README.md):
-//   service, date and time (service and date are optional: a one-service site may skip them),
-//   email, next (optional, between steps), book, confirmation, manage-link (optional), and
-//   cancel, cancel-confirm (optional) and status on the manage page.
+//   service (on the element that shows each service's name), date and time (service and date are
+//   optional: a one-service site may skip them), email, next (optional, on any button that moves
+//   to the next step), book, confirmation, manage-link (optional), and cancel, cancel-confirm
+//   (optional) and status on the manage page.
 // When the site has no manage page, the test cancels through the API with the access token.
 //
 // The service to book is found through the API (BOOKLA_DEMO_SERVICE_ID, else the first fixed
@@ -29,8 +30,10 @@ const enabled = (page: Page, testId: string): Locator =>
 
 /**
  * Walks the pickers: service and date are optional (a one-service site may show days or times at
- * once), so each step waits until either its own picker or a later one is on screen. The service
- * is the one whose text holds the target's name; the date and time are the first enabled ones.
+ * once), so each step waits until either its own picker or a later one is on screen. A site may put
+ * a "next" button between steps: when no picker is on screen but an enabled "next" is, it is
+ * clicked. The service is the one whose text holds the target's name; the date and time are the
+ * first enabled ones.
  */
 async function pickSlot(page: Page, serviceName: string): Promise<void> {
   const steps: Array<[string, Locator]> = [
@@ -38,9 +41,15 @@ async function pickSlot(page: Page, serviceName: string): Promise<void> {
     ["date", enabled(page, "date")],
     ["time", enabled(page, "time")],
   ];
+  const next = enabled(page, "next").first();
   for (const [i, [step, own]] of steps.entries()) {
     let any = own.first();
     for (const [, later] of steps.slice(i + 1)) any = any.or(later.first());
+    for (let tries = 0; tries < 4; tries++) {
+      await expect(any.or(next).first(), `waiting for the ${step} step, a later one or "next"`).toBeVisible();
+      if (await any.first().isVisible()) break;
+      await next.click();
+    }
     await expect(any.first(), `waiting for the ${step} step or a later one`).toBeVisible();
     if (step === "time" || (await own.first().isVisible())) await own.first().click();
   }
@@ -75,21 +84,29 @@ function tokenFromLink(href: string, base: string): string | undefined {
   return last ? decodeURIComponent(last) : undefined;
 }
 
+/** Every booking the site created in this test (a buggy site may create more than one). */
+let createdBookings: Array<{ accessToken: string; id?: string }> = [];
+/** The token the test checks and cancels: the first booking's, or the manage link's. */
 let accessToken: string | undefined;
 let bookingId: string | undefined;
-let cancelled = false;
+const cancelledTokens = new Set<string>();
 
 test.afterEach(async () => {
   // Never leave a smoke booking on the demo company.
-  if (accessToken && !cancelled) {
-    await api.guestBooking.cancel(accessToken, { cancellationReason: "Smoke test cleanup" }).catch((err) => {
+  const left = [...createdBookings];
+  if (accessToken && !left.some((b) => b.accessToken === accessToken)) left.push({ accessToken, id: bookingId });
+  for (const booking of left) {
+    if (cancelledTokens.has(booking.accessToken)) continue;
+    await api.guestBooking.cancel(booking.accessToken, { cancellationReason: "Smoke test cleanup" }).catch((err) => {
+      if (err?.status === 409) return; // already cancelled
       // The id only, never the token: cancel this booking by hand.
-      console.warn(`smoke cleanup could not cancel booking ${bookingId ?? "(id unknown)"}: ${err?.status ?? ""} ${err?.code ?? err}`);
+      console.warn(`smoke cleanup could not cancel booking ${booking.id ?? "(id unknown)"}: ${err?.status ?? ""} ${err?.code ?? err}`);
     });
   }
+  createdBookings = [];
   accessToken = undefined;
   bookingId = undefined;
-  cancelled = false;
+  cancelledTokens.clear();
   if (!env.live) {
     // Offline, the fake API can say what is left: nothing may stay booked.
     const left = await (await fetch(`${env.baseUrl?.replace(/\/api\/v1$/, "")}/__fake/bookings`)).json();
@@ -122,9 +139,13 @@ test("books a free slot as a guest, then cancels it through the access token", a
       } catch {
         booking = undefined;
       }
-      // Keep the token before any check, so the cleanup can cancel even when a check fails.
-      accessToken = booking?.accessToken;
-      bookingId = booking?.id;
+      // Keep the token before any check, so the cleanup can cancel even when a check fails. Only
+      // an answer with a token counts: a second, refused create must not hide the first booking.
+      if (booking?.accessToken) {
+        createdBookings.push({ accessToken: booking.accessToken, id: booking.id });
+        accessToken ??= booking.accessToken;
+        bookingId ??= booking.id;
+      }
       markCreated({ status: response.status(), text, booking });
       await route.fulfill({ response, body: text });
     },
@@ -177,6 +198,6 @@ test("books a free slot as a guest, then cancels it through the access token", a
 
   const after = await api.guestBooking.get(token);
   expect(after.status).toBe("cancelled");
-  cancelled = true;
+  cancelledTokens.add(token);
   expect(consoleErrors, "uncaught errors on the page").toEqual([]);
 });
