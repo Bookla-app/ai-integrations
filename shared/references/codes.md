@@ -8,7 +8,7 @@ One code field at checkout takes three kinds of code. The site does not need to 
 | Gift card code | `XXXX-XXXX`, letters and digits (the business can also print its own) | Pays part or all of the price from the card's balance |
 | Membership code | The `code` of a membership the customer bought (`memberships.md`) | Covers the booking with the membership's visits or time |
 
-Codes are not case-sensitive, and spaces around them are ignored.
+Trim spaces around the typed code, but keep its case: promo and membership codes must match exactly as the business issued them (`SUMMER20` is not `summer20`). Gift card codes ignore case.
 
 ```http
 POST /api/v1/client/codes/{code}/validate
@@ -27,7 +27,7 @@ POST /api/v1/companies/{companyID}/plugins/promocodes/client/validate
 3. If it applies, the site shows the new price and keeps the code.
 4. The site sends the same `code` in the booking request (`bookings.md`). The price, the payment amount and the `paymentURL` take the code into account.
 
-Never send a code that the check said does not apply: an invalid code makes the booking fail with a `4xx`, it is not ignored.
+**A code that does not apply is ignored by the booking, without an error**: the booking is made at the full price. So always check the code first, send only a code that applies, and after booking show the `price` the booking returns: it is the truth about what the customer pays.
 
 ## Check a code against a booking
 
@@ -54,7 +54,7 @@ Answer:
   "canApply": true,
   "price": 3200,
   "pluginNameSpace": "promocodes",
-  "clientID": "",
+  "clientID": "00000000-0000-0000-0000-000000000000",
   "clientEmail": "",
   "pluginResponse": {}
 }
@@ -63,12 +63,13 @@ Answer:
 | Field | Meaning |
 |---|---|
 | `canApply` | Whether the code works for this exact booking. If `false`, say "this code can't be used for this booking" and do not send it. |
-| `price` | What the booking will cost with the code, in minor units. `0` when the code covers it all. |
+| `price` | What the booking will cost with the code, in hundredths of the currency unit, **without add-ons**: the check does not see `pluginData`. `0` when the code covers it all. |
 | `pluginNameSpace` | `promocodes`, `giftcards` or `subscription` (a membership). |
-| `clientID`, `clientEmail` | When set, the customer the code belongs to, for example the owner of a membership. |
+| `clientID`, `clientEmail` | The customer the code belongs to, for example the owner of a membership. `clientID` is all zeros (as above) when the code has no owner and on every `canApply: false` answer: treat that as "none". |
 | `pluginResponse` | Extra data from the plugin. For a gift card: `{ code, validUntil, totalAmount, usedAmount, currency }`; the balance is `totalAmount - usedAmount`. |
 
-- A code that no plugin knows answers `404`: show "code not found". A `409` means the chosen time is no longer free: fetch the times again.
+- An unknown code answers `200` with `canApply: false`, like any code that can't be used: say "This code can't be used for this booking". A `409` means the chosen time is no longer free: fetch the times again.
+- With add-ons chosen, the booking's price is the add-ons plus the base price less the code's effect, and the code may discount the add-ons too: present the checked `price` as the price before add-ons, and show the booking's own `price` after booking.
 - An expired gift card, one with no balance left, or a membership without enough visits left answers `canApply: false`.
 - A gift card that covers only part of the price leaves the rest in `price`, to be paid through `paymentURL`.
 - A membership code gives `price: 0` when the membership covers the booking.

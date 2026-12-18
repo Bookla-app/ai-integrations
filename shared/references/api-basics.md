@@ -68,7 +68,7 @@ Never send the key and a token together. Where a route takes either, the key win
 - **Times**: RFC 3339, for example `2026-06-15T10:00:00Z`. Responses give times in UTC. The company's time zone comes separately, as an IANA name such as `Europe/Riga` (`timeZone` on services, times and dates). Show times in that zone, not the browser's.
 - **Dates**: `YYYY-MM-DD`, in the company's time zone.
 - **Durations**: ISO 8601, for example `PT30M`, `PT1H`, `P1D`, `P2D`.
-- **Money**: integers in the currency's minor unit, with an ISO 4217 currency code. `1000` with `EUR` is €10.00. Never add amounts of different currencies.
+- **Money**: integers in **hundredths of the currency unit, for every currency**, with an ISO 4217 currency code. `1050` with `EUR` is €10.50, and `105000` with `JPY` is ¥1,050 (not ¥105,000). Never add amounts of different currencies. A service with no currency set has no `price` on its times and no `currency` on its bookings.
 - **IDs**: UUID strings. A malformed ID is usually `400`, not `404`. The examples in these references use placeholders like `00000000-0000-4000-8000-000000000001`.
 - **Paging**: the customer's booking list takes `limit` and `offset` and answers with `total`, `limit` and `offset`. Other lists return everything.
 - **Bodies**: JSON, with `Content-Type: application/json`. Field names are camelCase, except the two recurring membership routes, which read snake_case (`memberships.md`).
@@ -85,14 +85,17 @@ Failed calls answer with this body:
 
 | Status | Meaning | What the site does |
 |---|---|---|
-| `400` | Bad input: a missing field, a bad ID, a code the plugins refuse | Show the problem next to the field |
+| `400` | Bad input: a missing field, a bad ID | Show the problem next to the field |
 | `401` | No credential, a bad key, or an expired or revoked customer token | Refresh the token once; if that fails, sign the customer out |
-| `403` | Not allowed: the key's limits, a plugin that is off, the merchant's rules | Explain, do not retry |
+| `403` | Not allowed: the key's limits, the merchant's rules | Explain, do not retry |
 | `404` | Not found, or not the customer's | Show "not found" |
 | `409` | Conflict: the time was taken, already cancelled, no price for this choice | Refresh the data and let the customer choose again |
-| `429` | Too many requests (sign-in only) | Wait the seconds in the `Retry-After` header; do not retry on your own |
-| `500` | Server error; also an unknown guest access token | Show a short apology; for guest links, "this link is not valid" |
+| `429` | Too many requests. Every route has a per-IP limit, and sign-in has its own tighter ones | Wait the seconds in the `Retry-After` header; do not retry on your own |
+| `500` | Server error. Also many expected failures: an unknown guest access token, a plugin feature the business has switched off, and others the references name | Show a short apology; for guest links, "this link is not valid" |
 | `503` | Temporarily unavailable | Ask the customer to try again shortly |
+
+- **Call from the browser.** The per-IP limit counts each visitor separately when the page calls Bookla itself. A site that calls Bookla from its own server sends every visitor's requests from one IP address and reaches the limit much sooner.
+- **A plugin feature that is switched off makes its routes fail** (add-ons, memberships, gift cards, sign-in): often `500`, sometimes `403` or `404`, not an empty answer. When a section depends on a plugin, hide it on any failure of its first call and let the rest of the site work.
 
 ## The copy-in client
 
@@ -119,6 +122,6 @@ try {
 - It sends exactly one credential per request and picks it per route.
 - Signed-in calls refresh the token pair once when it runs out, and forget it when the refresh is refused. Pass `getTokens` and `setTokens` to keep the tokens in `localStorage`; by default they live in memory.
 - Every failure throws a `BooklaError` with `status` (0 when Bookla could not be reached), `code`, `message`, `details` and `retryAfter`.
-- Helpers: `formatMoney(minorUnits, currency, locale)`, `formatInZone(iso, timeZone, locale)`, `parseDuration(iso)` and `dayRangeInZone(date, timeZone)` (see `ux-rules.md`).
+- Helpers: `formatMoney(amount, currency, locale)`, `formatInZone(iso, timeZone, locale)`, `parseDuration(iso)` and `dayRangeInZone(date, timeZone)` (see `ux-rules.md`).
 
 Each reference names the client method next to its routes, for example `bookla.services.list()`.

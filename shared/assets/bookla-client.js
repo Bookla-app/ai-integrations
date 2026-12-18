@@ -69,11 +69,6 @@ export const BOOKLA_CLIENT_VERSION = "0.1.0";
  * @property {string} [timeInterval] ISO 8601 step between start times, for example `PT30M`.
  * @property {string} [bufferBefore]
  * @property {string} [bufferAfter]
- * @property {string} [availabilityPeriod] ISO 8601 duration: how far ahead customers can book.
- * @property {string} [checkInTime] `days` services: check-in time of day, for example `15:00`.
- * @property {string} [checkOutTime] `days` services: check-out time of day, for example `11:00`.
- * @property {boolean} [allowOngoingSlot]
- * @property {boolean} [exclusiveSlot]
  * @property {ServiceTax} [tax]
  */
 /**
@@ -143,18 +138,18 @@ export const BOOKLA_CLIENT_VERSION = "0.1.0";
  * @property {Record<string, number>} [tickets] Required for `ticket`: ticket ID to quantity.
  */
 /**
- * A price in minor units (1000 = 10.00).
+ * A price. Amounts are hundredths of the currency unit for every currency (1050 = 10.50; JPY too).
  * @typedef {object} Price
- * @property {number} amount
- * @property {number} [comparedAmount] The price before a discount, to show crossed out.
- * @property {string} currency
+ * @property {number} amount Hundredths of the currency unit, for every currency (JPY too): 1050 is 10.50.
+ * @property {number} [comparedAmount] The price before a discount, to show crossed out when it is greater than `amount`.
+ * @property {string} [currency] Missing when the service has no currency set.
  */
 /**
  * A free start time.
  * @typedef {object} TimeSlot
  * @property {string} startTime
  * @property {string} duration
- * @property {Price} price
+ * @property {Price} [price] Missing when the service has no currency set (then there is nothing to pay).
  * @property {number} [spotsAvailable] `group` and `ticket` only.
  * @property {number} [totalSpots]
  * @property {number} [bookedSpots]
@@ -228,8 +223,8 @@ export const BOOKLA_CLIENT_VERSION = "0.1.0";
  * @property {string} startTime
  * @property {string} endTime
  * @property {string} duration
- * @property {number} price Final price in minor units, after codes and with add-ons.
- * @property {string} currency
+ * @property {number} price Final price in hundredths of the currency unit, after codes and with add-ons.
+ * @property {string} [currency] Missing when the service has no currency set.
  * @property {number} spots
  * @property {ServiceType} type
  * @property {BookingPolicy} bookingPolicy
@@ -256,8 +251,8 @@ export const BOOKLA_CLIENT_VERSION = "0.1.0";
  * @property {Booking[]} bookings
  * @property {string} [paymentURL] One payment for all bookings, when payment is needed.
  * @property {string} [transactionID]
- * @property {number} totalAmount
- * @property {string} currency
+ * @property {number} [totalAmount]
+ * @property {string} [currency]
  */
 /**
  * Paging for the customer's bookings.
@@ -331,9 +326,8 @@ export const BOOKLA_CLIENT_VERSION = "0.1.0";
  * @property {Metadata} [pluginData]
  * @property {string} [paymentURL]
  * @property {string} [paymentExpiresAt]
- * @property {string} [recurringID] Set for bookings of a recurring series, which guests cannot reschedule.
- * @property {boolean} [reschedulingAllowed] Whether a reschedule would be accepted now.
- * @property {boolean} [cancellationAllowed] Always true for a future confirmed booking: cancelling is never blocked.
+ * @property {boolean} [reschedulingAllowed] Whether a reschedule would be accepted now. Always false when the business has no Booking Rules plugin.
+ * @property {boolean} [cancellationAllowed] True for a future confirmed booking when the business has the Booking Rules plugin, false otherwise. Not a permission: the cancel call works either way (see guest-manage-booking.md).
  * @property {number} [cancellationRefundPercentage] 0 to 100: the refund on cancelling now. Only prepayment and deposit bookings get money back.
  * @property {ManagedService} [service]
  * @property {ManagedResource} [resource]
@@ -356,7 +350,7 @@ export const BOOKLA_CLIENT_VERSION = "0.1.0";
  * Whether a code applies to a booking, and the price with it.
  * @typedef {object} CodeCheckResult
  * @property {boolean} canApply
- * @property {number} price The booking price with the code, in minor units.
+ * @property {number} price The booking price with the code, in hundredths of the currency unit.
  * @property {string} [clientID] Set when only this client may use the code.
  * @property {string} [clientEmail]
  * @property {string} [pluginNameSpace] Which kind of code it is, for example `discounts`, `giftcards` or `subscription`.
@@ -534,6 +528,9 @@ export const BOOKLA_CLIENT_VERSION = "0.1.0";
  * @property {string} [itemID]
  * @property {string[]} [itemIDs]
  * @property {string} [itemType]
+ * @property {string} [pluginNamespace] For `plugin` items: `subscription` (memberships) or `giftcards`.
+ * @property {string} [providerType]
+ * @property {string} [referenceID]
  * @property {string} [purchaseName]
  * @property {number} [taxRate]
  * @property {boolean} [taxInclusive]
@@ -642,7 +639,7 @@ export const BOOKLA_CLIENT_VERSION = "0.1.0";
  * The result of a membership purchase or checkout.
  * @typedef {object} MembershipPurchaseResult
  * @property {MembershipContract[]} items
- * @property {number} price What is left to pay, in minor units. 0 when a gift card paid it all.
+ * @property {number} price What is left to pay, in hundredths of the currency unit. 0 when a gift card paid it all.
  * @property {string} currency
  * @property {number} [tax]
  * @property {number} [taxRate]
@@ -698,7 +695,7 @@ export const BOOKLA_CLIENT_VERSION = "0.1.0";
  * The body of giftCards.purchase.
  * @typedef {object} GiftCardPurchaseRequest
  * @property {string} giftCardID
- * @property {number} [amount] `custom` cards only, in minor units.
+ * @property {number} [amount] `custom` cards only, in hundredths of the currency unit.
  * @property {Metadata} [metaData] For example the recipient's name and a message.
  * @property {GuestClient} [client] Guests only. Leave out when the customer is signed in.
  */
@@ -951,8 +948,14 @@ export function createBooklaClient(options) {
                     return null;
                 const res = await send("POST", baseUrl + ENDPOINTS["auth.refresh"][1], { bearer: current.refreshToken }, undefined);
                 if (!res.ok) {
-                    if (res.status === 400 || res.status === 401 || res.status === 403)
+                    if (res.status === 400 || res.status === 401 || res.status === 403) {
+                        // A refresh ends the old pair at once. If another tab or client refreshed meanwhile, the
+                        // store holds a newer pair: keep it instead of signing the customer out.
+                        const latest = await readTokens();
+                        if (latest && latest.refreshToken && latest.refreshToken !== current.refreshToken)
+                            return latest;
                         await writeTokens(null);
+                    }
                     return null;
                 }
                 const fresh = /** @type {BooklaTokens} */ ((await res.json()));
@@ -994,9 +997,12 @@ export function createBooklaClient(options) {
         }
         let res = await send(method, url, { bearer: tokens.accessToken }, params.body);
         if (res.status === 401) {
-            const fresh = await refreshTokens();
-            if (fresh)
-                res = await send(method, url, { bearer: fresh.accessToken }, params.body);
+            // Another call may have refreshed while this one was in flight (a refresh ends the old pair):
+            // retry with the stored pair if it is newer, and refresh only if it is not.
+            const latest = await readTokens();
+            const next = latest && latest.accessToken !== tokens.accessToken ? latest : await refreshTokens();
+            if (next)
+                res = await send(method, url, { bearer: next.accessToken }, params.body);
         }
         return parseResponse(res);
     }
@@ -1397,16 +1403,18 @@ export function createBooklaClient(options) {
 // Helpers
 // ---------------------------------------------------------------------------
 /**
- * Formats a price in minor units (1000 = 10.00 for EUR) as money.
- * @param {number} minorUnits The amount in the currency's minor unit.
- * @param {string} currency ISO 4217 code, for example `EUR`.
+ * Formats a Bookla amount as money. Bookla amounts are hundredths of the currency unit for every
+ * currency, JPY included: 1050 is €10.50, and 105000 is ¥1,050.
+ * @param {number} amount The amount as the API gives it.
+ * @param {string | undefined} currency ISO 4217 code, for example `EUR`. Without one, the number alone is formatted.
  * @param {string} [locale] A BCP 47 locale; the user's when left out.
- * @returns {string} For example `€10.00`.
+ * @returns {string} For example `€10.50`.
  */
-export function formatMoney(minorUnits, currency, locale) {
-    const format = new Intl.NumberFormat(locale, { style: "currency", currency });
-    const digits = format.resolvedOptions().maximumFractionDigits ?? 2;
-    return format.format(minorUnits / 10 ** digits);
+export function formatMoney(amount, currency, locale) {
+    const units = amount / 100;
+    if (!currency)
+        return new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(units);
+    return new Intl.NumberFormat(locale, { style: "currency", currency }).format(units);
 }
 /**
  * Formats an RFC 3339 time in a time zone, normally the company's.

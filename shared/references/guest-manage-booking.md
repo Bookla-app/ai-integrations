@@ -50,14 +50,13 @@ These routes take **no credential**: no key, no token. The copy-in client sends 
   "service": { "id": "00000000-0000-4000-8000-000000000010", "name": "Massage", "type": "fixed", "timeZone": "Europe/Riga", "tickets": [] },
   "resource": { "id": "00000000-0000-4000-8000-000000000020", "name": "Anna" },
   "contactDetails": { "email": "hello@business.example", "phone": "+37100000000", "additionalDetails": "Reception open 9-18" },
-  "pluginData": {},
-  "refund": null
+  "pluginData": {}
 }
 ```
 
 - Show times in `service.timeZone` (fall back to UTC).
 - `contactDetails`: each field is optional. Show those present under "Need help?".
-- `refund`, on a cancelled or rejected prepaid booking: `{ amount, status, createdAt }`, with `status` `pending`, `succeeded` or `failed`.
+- `refund` appears only on a cancelled or rejected prepaid booking: `{ amount, status, createdAt }`, with `status` `pending`, `succeeded` or `failed`.
 - `pluginData` can hold `addons` (lines with `name`, `quantity`, `total`), `giftcards.usage.amount` and `promocodes.usage.discountAmount`. `price` is the final amount; to show a breakdown, the base price is `price + gift card amount + promo discount - add-on totals`.
 - **An unknown or mistyped token answers `500`**, not `404`. Show "This link is not valid. Check the link in your confirmation email."
 
@@ -65,14 +64,15 @@ These routes take **no credential**: no key, no token. The copy-in client sends 
 
 | Show | When |
 |---|---|
-| "Reschedule" | `reschedulingAllowed` is `true`, and the booking is not part of a repeating series (`recurringID` is absent) |
-| "Cancel" | `cancellationAllowed` is `true` |
-| Neither | The booking is past, or not `confirmed` |
+| "Reschedule" | `reschedulingAllowed` is `true` |
+| "Cancel" | The booking is in the future and its `status` is `confirmed` or `pending` |
+| Neither | The booking is past, or `cancelled`, `rejected`, `finished`, `no_show` or `failed` |
 
-- The flags are only worked out for future `confirmed` bookings. For anything else they are `false`, which means "not available now", not "forbidden".
-- `cancellationAllowed` is not a permission: the business's rules only decide how much money comes back. `cancellationRefundPercentage: 0` means "no refund", **not** "cannot cancel".
-- Mention a refund only for `prepayment` and `deposit` bookings. Under `instant` or `confirmation` nothing was paid, even if the percentage is 100.
-- Show the refund as an amount in the confirm dialog: "Cancel this booking? You'll get €20.00 back (50%)." For a deposit the percentage applies to the full price, not to the deposit, so show the amount as `price × percentage / 100`.
+- The flags come from the business's **Booking Rules** plugin and are worked out only for future `confirmed` bookings. For anything else, and for every booking of a business without that plugin, both are `false`.
+- `reschedulingAllowed` is a real gate: without it the reschedule call answers `403`. A business without the Booking Rules plugin offers no rescheduling to guests.
+- `cancellationAllowed` is **not** a permission. The cancel call works for any future booking that is `confirmed` or `pending`, plugin or not; the rules only decide how much money comes back. So do not hide Cancel because the flag is `false`.
+- The refund: when `cancellationAllowed` is `true`, `cancellationRefundPercentage` (0 to 100) applies; when it is `false`, nothing is refunded. Mention money only when the booking was paid online: a `prepayment` booking with a price above 0. Under `instant`, `confirmation` or `deposit` nothing was paid online, even if the percentage is 100.
+- Show the refund as an amount in the confirm dialog: "Cancel this booking? You'll get €20.00 back (50%)", with `price × percentage / 100`. At 0 (or no rules), say "You won't get a refund".
 - The server checks again on submit. The flags can go stale while the page is open (a booking crosses the "24 hours before" line).
 
 ## Reschedule
@@ -88,7 +88,7 @@ These routes take **no credential**: no key, no token. The copy-in client sends 
 - The price is not changed by a move.
 - `403`: the business's rules no longer allow a change. Fetch the booking again and explain, for example "Changes are possible up to 24 hours before".
 - `409`: the time is not available. Fetch the times again.
-- A booking in a repeating series cannot be moved here: the request fails. Hide the button (see above).
+- A booking that is part of a repeating series cannot be moved here: the answer is `500`, and nothing in the booking says in advance that it is part of a series. Then say "This booking can't be moved online. Please contact the business."
 - A `dates` failure answers `500` for any reason: show "Couldn't load available days".
 
 ## Cancel
@@ -96,7 +96,7 @@ These routes take **no credential**: no key, no token. The copy-in client sends 
 `POST .../cancel` with `{}` or `{ "metaData": { "cancellationReason": "Can't make it" } }`.
 
 - Ask for confirmation first, with the refund amount. There is no undo.
-- A confirmed `prepayment` or `deposit` booking is refunded in the same call, by the percentage. **If the refund fails, the cancellation fails** with `500` and the booking stays confirmed: fetch the booking to see its real state, then say "We couldn't cancel your booking. Please contact the business."
+- A paid `prepayment` booking is refunded in the same call, by the percentage. **If the refund fails, the cancellation fails** with `500` and the booking stays confirmed: fetch the booking to see its real state, then say "We couldn't cancel your booking. Please contact the business." A confirmed `deposit` booking with a refund percentage above 0 also fails this way (no online payment exists to refund).
 - `409`: it was already cancelled (a double click, or an old link). Fetch the booking and show it.
 - Fetch the booking afterwards: it then has the `refund`, if any.
 

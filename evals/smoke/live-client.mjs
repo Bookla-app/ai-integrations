@@ -10,7 +10,7 @@
 import { fileURLToPath } from "node:url";
 import { BooklaError, createBooklaClient, dayRangeInZone } from "../../shared/assets/bookla-client.js";
 import { startFakeApi } from "./fake-api.mjs";
-import { smokeEnv } from "./smoke-env.mjs";
+import { smokeEnv, smokeService } from "./smoke-env.mjs";
 
 const rfc3339 = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 
@@ -23,12 +23,8 @@ export async function bookAndCancel({ region, apiKey, companyId, baseUrl, servic
 
   const services = await bookla.services.list();
   log(`services: ${services.length}`);
-  const service = services.find((s) =>
-    serviceId
-      ? s.id === serviceId
-      : s.type === "fixed" && !["prepayment", "deposit"].includes(s.settings?.bookingPolicy ?? ""),
-  );
-  if (!service) throw new Error(serviceId ? `service ${serviceId} is not listed` : "no fixed service without payment");
+  const service = smokeService(services, serviceId);
+  if (!service) throw new Error(serviceId ? `service ${serviceId} is not listed` : "no fixed service with the instant policy");
   const zone = service.timeZone || "UTC";
   log(`service: ${service.name} (${service.type}, ${zone})`);
 
@@ -38,7 +34,17 @@ export async function bookAndCancel({ region, apiKey, companyId, baseUrl, servic
   if (!days.length) throw new Error("no free days in the next 30 days");
 
   for (const day of days.slice(0, 3)) {
-    const { times } = await bookla.services.times(service.id, dayRangeInZone(day, zone));
+    let times;
+    try {
+      ({ times } = await bookla.services.times(service.id, dayRangeInZone(day, zone)));
+    } catch (err) {
+      // Some empty windows answer 404 instead of an empty map: no free times, try the next day.
+      if (err instanceof BooklaError && err.status === 404) {
+        log(`times on ${day}: none (404)`);
+        continue;
+      }
+      throw err;
+    }
     const slots = Object.entries(times ?? {}).flatMap(([resourceID, list]) => list.map((slot) => ({ resourceID, slot })));
     log(`times on ${day}: ${slots.length}`);
     for (const { resourceID, slot } of slots.filter(({ slot }) => Date.parse(slot.startTime) > now).slice(0, 3)) {

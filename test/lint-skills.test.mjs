@@ -1,11 +1,15 @@
 // Tests of scripts/lint-skills.mjs.
 import assert from "node:assert/strict";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { lintRepo, lintSkillFile, scanContent } from "../scripts/lint-skills.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const dirs = [];
+after(async () => Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true }))));
 
 const skill = (frontmatter, body = "# Title\n") => `---\n${frontmatter}\n---\n${body}`;
 const good = 'name: bookla-booking-site\ndescription: "Builds a booking site. Use when asked for a booking page."';
@@ -67,6 +71,38 @@ test("key-like strings are flagged", () => {
   assert.equal(scanContent("a.md", "key: Zx81kQ2LmN0pR7sT4uV6wX9yA3bC5dE1fG").length, 1);
   assert.deepEqual(scanContent("a.md", "aVeryLongIdentifierWithoutAnyDigitsAtAllHere"), []);
   assert.deepEqual(scanContent("a.md", "12345678901234567890123456789012345"), []);
+});
+
+test("compatibility must be a non-empty string of at most 500 characters; allowed-tools a string", () => {
+  assert.match(lintSkillFile("x", skill('name: x\ndescription: y\ncompatibility: ""')).join("\n"), /compatibility must be a non-empty string/);
+  assert.match(lintSkillFile("x", skill(`name: x\ndescription: y\ncompatibility: ${"c".repeat(501)}`)).join("\n"), /compatibility is longer than 500/);
+  assert.deepEqual(lintSkillFile("x", skill(`name: x\ndescription: y\ncompatibility: ${"c".repeat(500)}`)), []);
+  assert.match(lintSkillFile("x", skill("name: x\ndescription: y\nallowed-tools:\n  - Read")).join("\n"), /allowed-tools must be a string/);
+});
+
+test("the nil UUID is allowed: the API answers it for \"none\"", () => {
+  assert.deepEqual(scanContent("a.md", '"clientID": "00000000-0000-0000-0000-000000000000"'), []);
+});
+
+test("lintRepo scans shared/ and evals/, skips node_modules, and needs a SKILL.md per skill folder", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "bookla-lint-"));
+  dirs.push(root);
+  const uuid = ["12345678", "9abc", "4def", "8123", "456789abcdef"].join("-");
+  const keyLike = "a1B2c3D4e5".repeat(4);
+  await mkdir(path.join(root, "skills/good"), { recursive: true });
+  await writeFile(path.join(root, "skills/good/SKILL.md"), skill("name: good\ndescription: A test skill."));
+  await mkdir(path.join(root, "skills/a"), { recursive: true });
+  await mkdir(path.join(root, "shared/references"), { recursive: true });
+  await writeFile(path.join(root, "shared/references/r.md"), `id ${uuid}\n`);
+  await mkdir(path.join(root, "evals/smoke/node_modules/pkg"), { recursive: true });
+  await writeFile(path.join(root, "evals/smoke/node_modules/pkg/index.js"), `const id = "${uuid}";\n`);
+  await writeFile(path.join(root, "evals/smoke/config.mjs"), `export const key = "${keyLike}";\n`);
+  const problems = await lintRepo(root);
+  assert.ok(problems.some((p) => p === "skills/a: no SKILL.md"), problems.join("\n"));
+  assert.ok(problems.some((p) => p.startsWith(`shared/references/r.md:1: UUID ${uuid}`)), problems.join("\n"));
+  assert.ok(problems.some((p) => p.startsWith("evals/smoke/config.mjs:1:")), problems.join("\n"));
+  assert.ok(!problems.some((p) => p.includes("node_modules")), problems.join("\n"));
+  assert.equal(problems.length, 3, problems.join("\n"));
 });
 
 test("the repository passes its own lint", async () => {

@@ -59,7 +59,7 @@ Spending a gift card has no route of its own: its code goes in the booking's `co
 }
 ```
 
-- `amount` only for `custom` cards, in minor units. Sending it for a `fixed` card is refused.
+- `amount` only for `custom` cards, in hundredths of the currency unit. Sending it for a `fixed` card is refused.
 - A guest sends `client` (`email` required) with the key; a signed-in customer sends the token and no `client`. The buyer owns the card.
 - `metaData` carries anything the site asks for, such as the recipient's name and a message. The business sees it.
 
@@ -88,7 +88,7 @@ Answer (`200`):
 
 - Send the customer to `paymentURL`. The card becomes `active` when the payment succeeds, and only then can its code be spent.
 - Do not show the code before the payment succeeds. After the return (`payment-return.md`), a signed-in customer sees it in `myPurchases()`; a guest gets it by email if the business sends one.
-- If the plugin is off, the answer is `200` with an empty body. Check that `item.id` and `paymentURL` are present before redirecting; otherwise say gift cards are unavailable.
+- If the Gift Cards plugin is off, the purchase fails with `500`. Check that `item.id` and `paymentURL` are present before redirecting; otherwise say gift cards are unavailable.
 
 Errors are `400` with a message to show: the card was not found, the amount is missing or outside the range, or an amount was sent for a fixed card. `403` means a guest purchase without `client`.
 
@@ -115,7 +115,7 @@ Errors are `400` with a message to show: the card was not found, the amount is m
 
 - **Balance**: `amount` minus the `amount` of each usage with status `used`. When the booking a usage paid for is cancelled, rejected or not paid, the usage becomes `cancelled` and its money returns to the card (or part of it, when the business refunds only part).
 - A usage with `subscriptionItemID` paid for a membership; others paid for bookings.
-- **Statuses**: `active` (usable until `validUntil`), `pending_payment`, `failed` (payment failed), `refunded`, `inactive`.
+- **What the list holds**: only paid cards, in these statuses: `active` (usable until `validUntil`), `refunded`, `inactive`. A card still waiting for its payment (`pending_payment`) or whose payment failed (`failed`) is not listed: a just-bought card appears once the payment is confirmed. `GET .../client/orders/{itemID}` returns one in any status.
 - Show the code with a copy button, the balance and the expiry date. The code is like cash: show it only to its owner.
 - `GET .../client/orders/{itemID}` returns one; `404` when it is not theirs.
 

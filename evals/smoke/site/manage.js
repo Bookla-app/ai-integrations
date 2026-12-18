@@ -35,14 +35,20 @@ async function load() {
       .filter(Boolean)
       .join(" ");
     $("when").textContent = formatInZone(booking.startTime, zone);
-    $("cancel").hidden = !booking.cancellationAllowed;
+    // The cancel call works for any future confirmed or pending booking. cancellationAllowed is
+    // not a permission: it is false whenever the business has no Booking Rules plugin, and then
+    // only means "no refund".
+    const future = Date.parse(booking.startTime) > Date.now();
+    $("cancel").hidden = !(future && ["confirmed", "pending"].includes(booking.status));
     $("confirm").hidden = true;
-    const paid = ["prepayment", "deposit"].includes(booking.bookingPolicy);
-    const refund = Math.round((booking.price * (booking.cancellationRefundPercentage ?? 0)) / 100);
-    $("confirm-text").textContent =
-      paid && refund > 0
-        ? `Cancel this booking? You'll get ${formatMoney(refund, booking.currency)} back.`
-        : "Cancel this booking? This can't be undone.";
+    const paidOnline = booking.bookingPolicy === "prepayment" && (booking.price ?? 0) > 0;
+    const percent = booking.cancellationAllowed ? (booking.cancellationRefundPercentage ?? 0) : 0;
+    const refund = Math.round(((booking.price ?? 0) * percent) / 100);
+    $("confirm-text").textContent = !paidOnline
+      ? "Cancel this booking? This can't be undone."
+      : refund > 0
+        ? `Cancel this booking? You'll get ${formatMoney(refund, booking.currency)} back (${percent}%).`
+        : "Cancel this booking? You won't get a refund.";
   } catch (err) {
     if (err instanceof BooklaError && err.status === 500) return fail("This link is not valid. Check the link in your confirmation email.");
     fail("We couldn't load your booking. Please try again.");

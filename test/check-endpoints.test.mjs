@@ -123,6 +123,14 @@ test("a route the client lacks, or a client route no reference shows, fails", as
   assert.ok(problems.some((p) => /POST \/client\/bookings is not in any reference/.test(p)));
 });
 
+test("an http block in a skill's own SKILL.md is checked too", async () => {
+  const root = await fixture(okReference);
+  await mkdir(path.join(root, "skills/x"), { recursive: true });
+  await writeFile(path.join(root, "skills/x/SKILL.md"), "---\nname: x\n---\n\n```http\nGET /api/v1/client/nowhere\n```\n");
+  const { problems } = await checkEndpoints({ root, spec: SPEC });
+  assert.ok(problems.some((p) => p.startsWith("skills/x/SKILL.md:6: GET /api/v1/client/nowhere is not in the OpenAPI spec")), problems.join("\n"));
+});
+
 test("server-only routes may be in references but not in the client", async () => {
   const spec = { ...SPEC, paths: { ...SPEC.paths, "/client/auth/login": { post: {} } } };
   const root = await fixture(`${okReference}\n\`\`\`http\nPOST /api/v1/client/auth/login\n\`\`\`\n`);

@@ -142,6 +142,15 @@ export async function planBuild(root) {
       }
     }
   }
+  // A skill folder the manifest does not list would ship unbuilt and unchecked.
+  const skillsDir = path.join(root, "skills");
+  if (existsSync(skillsDir)) {
+    for (const entry of await readdir(skillsDir, { withFileTypes: true })) {
+      if (entry.isDirectory() && !Object.hasOwn(manifest.skills, entry.name)) {
+        errors.push(`skills/${entry.name}/ is not in skills.manifest.json: add it there or delete the folder`);
+      }
+    }
+  }
   return { files, errors };
 }
 

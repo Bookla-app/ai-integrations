@@ -67,6 +67,7 @@ Load the sections in parallel, and show each one's error on its own: one failing
       "itemIDs": ["00000000-0000-4000-8000-000000000040"],
       "itemType": "booking",
       "pluginNamespace": "",
+      "providerType": "stripe",
       "purchaseName": "Kayak rental, 16 June 10:00",
       "amount": 4000,
       "currency": "EUR",
@@ -77,15 +78,15 @@ Load the sections in parallel, and show each one's error on its own: one failing
     }
   ],
   "total": 1,
-  "limit": 0,
+  "limit": 100,
   "offset": 0
 }
 ```
 
-- It takes no query parameters and returns all of them.
+- It takes no query parameters and returns the newest 100 payments, newest first. `total` counts them all: when it is above 100, say that older payments are not shown.
+- It lists only payments that went through (`paid_successfully`) and fully refunded ones (`refunded`). While a refund is in progress, its payment drops out of the list until the refund settles; the refund itself shows under Refunds.
 - `itemID` (or `itemIDs` for a payment that covered several bookings) links the payment to a booking or a purchase. `itemType` is `booking`, or `plugin` for a purchase, with `pluginNamespace` saying which: `subscription` (a membership) or `giftcards`.
-- `purchaseName` is the line to show. `amount` is in minor units of `currency`.
-- `status` is the payment's state, for example `paid_successfully`, or `refunded` after a full refund. Sort by `createdAt` for display.
+- `purchaseName` is the line to show. `amount` is in hundredths of `currency`.
 - `GET /client/payments/{transactionID}` returns one of them.
 
 ## Refunds
@@ -118,8 +119,9 @@ Refunds happen when a business's cancellation rules give money back (`bookings.m
 
 ## Errors
 
-| Status | Meaning |
-|---|---|
-| `401` | Not signed in, or the sign-in ended. |
-| `404` | Not this customer's, or does not exist. |
-| `500` | Show the section's error with a "Try again" button. |
+| Route | Status | Meaning |
+|---|---|---|
+| all | `401` | Not signed in, or the sign-in ended. |
+| `GET /client/refunds/{itemID}` | `404` | No refund for this item (or not this customer's): show nothing. |
+| `GET /client/payments/{transactionID}` | `500` | Any failure, an unknown or another customer's payment included. |
+| all | `500` | Show the section's error with a "Try again" button. |

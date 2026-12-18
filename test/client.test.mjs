@@ -31,7 +31,7 @@ function mockFetch(answers = []) {
     };
     calls.push(req);
     let next = queue.length ? queue.shift() : { status: 200, body: {} };
-    if (typeof next === "function") next = next(req);
+    if (typeof next === "function") next = await next(req);
     if (next instanceof Error) throw next;
     const { status = 200, body, headers = {}, raw } = next;
     const text = raw !== undefined ? raw : body === undefined ? "" : JSON.stringify(body);
@@ -60,7 +60,7 @@ const tokens = (overrides = {}) => ({
   ...overrides,
 });
 
-test("the version constant matches the header", () => {
+test("the version constant is a semver (the build checks it against the header and the manifest)", () => {
   assert.match(BOOKLA_CLIENT_VERSION, /^\d+\.\d+\.\d+$/);
 });
 
@@ -322,6 +322,185 @@ test("signInWithOutseta sends the Outseta token with the key and stores the Book
   assert.equal((await client.auth.getTokens())?.accessToken, "access-1");
 });
 
+// Every route, with the credential the platform route really takes (from its middleware chain), not
+// read from ENDPOINTS: "key" website key alone, "bearer" access token alone, "refresh" refresh token
+// alone, "none" nothing, "throws" not_signed_in before any request.
+const ROUTES = [
+  ["services.list", (c) => c.services.list(), "key", "key"],
+  ["services.get", (c) => c.services.get("s"), "key", "key"],
+  ["services.times", (c) => c.services.times("s", { from: "a", to: "b" }), "key", "key"],
+  ["services.dates", (c) => c.services.dates("s", { from: "a", to: "b" }), "key", "key"],
+  ["resources.list", (c) => c.resources.list(), "key", "key"],
+  ["resources.get", (c) => c.resources.get("r"), "key", "key"],
+  ["bookings.create", (c) => c.bookings.create({ serviceID: "s", resourceID: "r", startTime: "t", spots: 1 }), "key", "bearer"],
+  ["bookings.createBulk", (c) => c.bookings.createBulk([{ serviceID: "s", resourceID: "r", startTime: "t", spots: 1 }]), "key", "bearer"],
+  ["bookings.list", (c) => c.bookings.list(), "throws", "bearer"],
+  ["bookings.get", (c) => c.bookings.get("b"), "throws", "bearer"],
+  ["bookings.cancel", (c) => c.bookings.cancel("b"), "throws", "bearer"],
+  ["bookings.reschedule", (c) => c.bookings.reschedule("b", { startTime: "t" }), "throws", "bearer"],
+  ["guestBooking.get", (c) => c.guestBooking.get("tok"), "none", "none"],
+  ["guestBooking.times", (c) => c.guestBooking.times("tok", { from: "a", to: "b" }), "none", "none"],
+  ["guestBooking.dates", (c) => c.guestBooking.dates("tok", { from: "a", to: "b" }), "none", "none"],
+  ["guestBooking.reschedule", (c) => c.guestBooking.reschedule("tok", "t"), "none", "none"],
+  ["guestBooking.cancel", (c) => c.guestBooking.cancel("tok"), "none", "none"],
+  ["codes.validate", (c) => c.codes.validate("CODE", { serviceID: "s", resourceID: "r", startTime: "t", spots: 1 }), "key", "bearer"],
+  ["codes.validatePromoCode", (c) => c.codes.validatePromoCode({ code: "CODE" }), "key", "key"],
+  ["addons.forService", (c) => c.addons.forService("s"), "key", "key"],
+  ["addons.validate", (c) => c.addons.validate("s", { items: [] }), "key", "key"],
+  ["addons.forMembership", (c) => c.addons.forMembership("m"), "key", "key"],
+  ["auth.requestCode", (c) => c.auth.requestCode("a@example.com"), "key", "key"],
+  ["auth.verifyCode", (c) => c.auth.verifyCode({ email: "a@example.com", code: "123456" }), "key", "key"],
+  ["auth.signInWithOutseta", (c) => c.auth.signInWithOutseta("o"), "key", "key"],
+  ["auth.refresh", (c) => c.auth.refresh(), "skip", "refresh"],
+  ["auth.signOut", (c) => c.auth.signOut(), "skip", "refresh"],
+  ["account.profile", (c) => c.account.profile(), "throws", "bearer"],
+  ["account.payments", (c) => c.account.payments(), "throws", "bearer"],
+  ["account.payment", (c) => c.account.payment("t"), "throws", "bearer"],
+  ["account.refunds", (c) => c.account.refunds(), "throws", "bearer"],
+  ["account.refund", (c) => c.account.refund("i"), "throws", "bearer"],
+  ["memberships.list", (c) => c.memberships.list(), "key", "key"],
+  ["memberships.purchase", (c) => c.memberships.purchase({ items: [{ subscriptionID: "m", quantity: 1 }] }), "key", "bearer"],
+  ["memberships.validatePurchaseCode", (c) => c.memberships.validatePurchaseCode({ items: [{ subscriptionID: "m", quantity: 1 }], code: "C" }), "key", "bearer"],
+  ["memberships.myPurchases", (c) => c.memberships.myPurchases(), "throws", "bearer"],
+  ["memberships.myPurchase", (c) => c.memberships.myPurchase("i"), "throws", "bearer"],
+  ["memberships.renew", (c) => c.memberships.renew({ itemIDs: ["i"] }), "throws", "bearer"],
+  ["memberships.cart", (c) => c.memberships.cart(), "throws", "bearer"],
+  ["memberships.addToCart", (c) => c.memberships.addToCart([{ subscriptionID: "m", quantity: 1 }]), "throws", "bearer"],
+  ["memberships.removeFromCart", (c) => c.memberships.removeFromCart("i"), "throws", "bearer"],
+  ["memberships.checkout", (c) => c.memberships.checkout(), "throws", "bearer"],
+  ["memberships.validateCartCode", (c) => c.memberships.validateCartCode("C"), "throws", "bearer"],
+  ["memberships.cancelRecurring", (c) => c.memberships.cancelRecurring("i", true), "throws", "bearer"],
+  ["memberships.portalLink", (c) => c.memberships.portalLink("i", "https://example.com/"), "throws", "bearer"],
+  ["giftCards.list", (c) => c.giftCards.list(), "key", "key"],
+  ["giftCards.purchase", (c) => c.giftCards.purchase({ giftCardID: "g" }), "key", "bearer"],
+  ["giftCards.myPurchases", (c) => c.giftCards.myPurchases(), "throws", "bearer"],
+  ["giftCards.myPurchase", (c) => c.giftCards.myPurchase("i"), "throws", "bearer"],
+  ["paymentReturn.verify", (c) => c.paymentReturn.verify({ ts: "1", sig: "x" }), "none", "none"],
+];
+
+function credentialOf(req) {
+  const key = req.headers["x-api-key"];
+  const auth = req.headers.Authorization;
+  if (key && auth) return "both";
+  if (key) return key === KEY ? "key" : "wrong key";
+  if (auth === "Bearer access-1") return "bearer";
+  if (auth === "Bearer refresh-1") return "refresh";
+  return auth ? `other bearer ${auth}` : "none";
+}
+
+test("every route sends the credential the platform route takes, signed out and signed in", async () => {
+  assert.deepEqual(ROUTES.map(([name]) => name).sort(), Object.keys(ENDPOINTS).sort(), "the table must list every route");
+  for (const signedIn of [false, true]) {
+    for (const [name, run, out, inn] of ROUTES) {
+      const expected = signedIn ? inn : out;
+      if (expected === "skip") continue;
+      const answer = name.startsWith("auth.") && name !== "auth.requestCode" && name !== "auth.signOut" ? { body: tokens() } : { body: {} };
+      const { client, calls } = makeClient({ answers: [name === "auth.signOut" ? { status: 204 } : answer] });
+      if (signedIn) await client.auth.setTokens(tokens());
+      if (expected === "throws") {
+        await assert.rejects(run(client), (err) => err.code === "not_signed_in", `${name} signed out`);
+        assert.equal(calls.length, 0, `${name}: no request without a sign-in`);
+        continue;
+      }
+      await run(client);
+      assert.equal(calls.length, 1, `${name}: one request`);
+      assert.equal(credentialOf(calls[0]), expected, `${name} ${signedIn ? "signed in" : "signed out"}`);
+      const [method] = ENDPOINTS[name];
+      assert.equal(calls[0].method, method, `${name} method`);
+    }
+  }
+});
+
+test("bodies scoped by company carry companyID: create, every bulk item, codes.validate", async () => {
+  const { client, calls } = makeClient({ answers: [{ body: {} }, { body: {} }, { body: {} }] });
+  const request = { serviceID: "s", resourceID: "r", startTime: "t", spots: 1 };
+  await client.bookings.create(request);
+  await client.bookings.createBulk([request, { ...request, startTime: "t2" }]);
+  await client.codes.validate("SUMMER", request);
+  assert.equal(calls[0].body.companyID, COMPANY);
+  assert.equal(calls[1].body.bookings.length, 2);
+  for (const item of calls[1].body.bookings) assert.equal(item.companyID, COMPANY);
+  assert.equal(calls[2].body.companyID, COMPANY);
+  assert.equal(calls[2].url, "https://eu.bookla.com/api/v1/client/codes/SUMMER/validate");
+});
+
+test("guest reschedule and cancel send the bodies the platform reads", async () => {
+  const { client, calls } = makeClient({ answers: [{ body: {} }, { body: {} }, { body: {} }] });
+  await client.guestBooking.reschedule("tok", "2026-12-20T09:00:00Z");
+  await client.guestBooking.cancel("tok", { cancellationReason: "Ill" });
+  await client.guestBooking.cancel("tok");
+  assert.deepEqual(calls[0].body, { startTime: "2026-12-20T09:00:00Z" });
+  assert.deepEqual(calls[1].body, { metaData: { cancellationReason: "Ill" } });
+  assert.deepEqual(calls[2].body, {});
+});
+
+test("a 5xx on refresh keeps the tokens: a server blip is not a sign-out", async () => {
+  const { client } = makeClient({ answers: [{ status: 401, body: {} }, { status: 503, body: {} }] });
+  await client.auth.setTokens(tokens());
+  await assert.rejects(client.account.profile(), (err) => err.status === 401);
+  assert.equal((await client.auth.getTokens())?.refreshToken, "refresh-1");
+});
+
+test("a 401 that lands after another call refreshed retries with the stored pair, without a second refresh", async () => {
+  // The platform ends the old pair when it issues a new one, so a second refresh would kill the first.
+  // access-1 has run out on the server; refresh-1 is still good.
+  let current = { access: "expired", refresh: "refresh-1" };
+  let refreshes = 0;
+  let release;
+  const refundsDone = new Promise((resolve) => (release = resolve));
+  const handler = async (req) => {
+    if (req.url.endsWith("/client/auth/refresh")) {
+      if (req.headers.Authorization !== `Bearer ${current.refresh}`) return { status: 401, body: {} };
+      refreshes++;
+      current = { access: `access-${refreshes + 1}`, refresh: `refresh-${refreshes + 1}` };
+      return { body: tokens({ accessToken: current.access, refreshToken: current.refresh }) };
+    }
+    if (req.url.endsWith("/client/payments") && req.headers.Authorization === "Bearer access-1") await refundsDone;
+    return req.headers.Authorization === `Bearer ${current.access}` ? { body: {} } : { status: 401, body: {} };
+  };
+  const { client, calls } = makeClient({ answers: Array(10).fill(handler) });
+  await client.auth.setTokens(tokens());
+  const payments = client.account.payments(); // sent with access-1; its 401 is held back
+  await client.account.refunds(); // 401, refresh to pair 2, retry
+  release();
+  await payments; // its 401 arrives now: retry with the stored pair 2
+  assert.equal(refreshes, 1);
+  assert.equal(calls.filter((c) => c.url.endsWith("/client/auth/refresh")).length, 1);
+  assert.equal((await client.auth.getTokens())?.accessToken, "access-2");
+});
+
+test("two clients sharing one store: the refused refresh returns the other's new pair, not a sign-out", async () => {
+  let stored = tokens();
+  const store = { getTokens: () => stored, setTokens: (t) => { stored = t; } };
+  let issued = 1;
+  let valid = "refresh-1";
+  let release;
+  const aDone = new Promise((resolve) => (release = resolve));
+  const handler = (held) => async (req) => {
+    if (held) await aDone;
+    if (req.headers.Authorization !== `Bearer ${valid}`) return { status: 401, body: {} };
+    issued++;
+    valid = `refresh-${issued}`;
+    return { body: tokens({ accessToken: `access-${issued}`, refreshToken: valid }) };
+  };
+  const a = makeClient({ answers: [handler(false)], options: store });
+  const b = makeClient({ answers: [handler(true)], options: store });
+  const bRefresh = b.client.auth.refresh(); // tab B sends refresh-1; its answer is held back
+  await a.client.auth.refresh(); // tab A turns refresh-1 into refresh-2
+  release();
+  const result = await bRefresh; // B's refresh-1 is refused now
+  assert.equal(result?.refreshToken, "refresh-2", "B gets the pair A stored");
+  assert.equal(stored?.refreshToken, "refresh-2", "the shared store is not cleared");
+  assert.equal(b.calls[0].headers.Authorization, "Bearer refresh-1");
+});
+
+test("paymentReturn.verify keeps the first value of a repeated parameter, as the server reads it", async () => {
+  const { client, calls } = makeClient({ answers: [{ body: { valid: true } }] });
+  await client.paymentReturn.verify("?txID=1&txID=2&ts=1&sig=x");
+  assert.match(calls[0].url, /[?&]txID=1(&|$)/);
+  assert.doesNotMatch(calls[0].url, /txID=2/);
+});
+
 test("memberships: ids repeat in the query; recurring routes get snake_case bodies", async () => {
   const { client, calls } = makeClient({ answers: [{ body: [] }, { status: 204 }, { body: { url: "u" } }] });
   await client.memberships.list(["m1", "m2"]);
@@ -366,10 +545,15 @@ test("the route table has a unique method and path per entry and no server-only 
   assert.ok(!seen.has("POST /client/auth/login"));
 });
 
-test("formatMoney uses the currency's minor unit", () => {
+test("formatMoney reads every amount as hundredths of the currency unit, JPY included", () => {
   assert.equal(formatMoney(1050, "EUR", "en-US"), "€10.50");
-  assert.equal(formatMoney(1050, "JPY", "en-US"), "¥1,050");
+  assert.equal(formatMoney(105000, "JPY", "en-US"), "¥1,050");
+  const bhd = new Intl.NumberFormat("en-US", { style: "currency", currency: "BHD" }).format(10.5);
+  assert.equal(formatMoney(1050, "BHD", "en-US"), bhd);
+  assert.match(bhd, /10\.500/);
   assert.equal(formatMoney(0, "USD", "en-US"), "$0.00");
+  assert.equal(formatMoney(1050, undefined, "en-US"), "10.50");
+  assert.equal(formatMoney(1050, "", "en-US"), "10.50");
 });
 
 test("formatInZone shows the company's local time", () => {

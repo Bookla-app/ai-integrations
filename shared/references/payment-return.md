@@ -1,6 +1,6 @@
 # Payments and the return page
 
-Bookla never takes card details on the site. When something must be paid (a `prepayment` or `deposit` booking, a membership, a gift card), the answer has a `paymentURL`: the payment provider's checkout page. The site sends the customer there, and the provider sends them back to the site.
+Bookla never takes card details on the site. When something must be paid (a `prepayment` booking with a price above 0, a membership, a gift card), the answer has a `paymentURL`: the payment provider's checkout page. The site sends the customer there, and the provider sends them back to the site.
 
 ```http
 GET /api/v1/public/companies/{companyID}/payments/verify-signature
@@ -69,7 +69,7 @@ https://site.example/booking/success?booking={{.ItemID}}&amount={{.Amount}}&curr
 | `{{.ItemIDs}}` | Several IDs, comma-separated, when one payment covered several items |
 | `{{.ItemType}}` | `booking`, or `plugin` for a purchase |
 | `{{.PluginNamespace}}` | For a purchase: `subscription` or `giftcards` |
-| `{{.Amount}}` | The amount, in minor units |
+| `{{.Amount}}` | The amount, in hundredths of the currency unit |
 | `{{.Currency}}` | ISO 4217 code |
 | `{{.ReferenceID}}` | The reference given when paying, if any |
 

@@ -55,7 +55,7 @@ POST /api/v1/companies/{companyID}/plugins/subscription/client/recurring/portal
 ]
 ```
 
-- `price` is in minor units; show `comparedPrice`, when higher, crossed out.
+- `price` is in hundredths of the currency unit; show `comparedPrice`, when higher, crossed out.
 - `duration` is how long a bought membership lasts, from the purchase (`P1M`, `P3M`, `P1Y`).
 - `serviceIDs` and `resourceIDs` say what it can be used for; empty means no limit.
 - `limitations`, all optional: `bookingsCount` (number of visits), `totalDuration` (total time, for example `PT8H`), `maxDuration` (the longest single booking), `daysOfWeek`, `times` (`[{ startTime, endTime }]`, hours it can be used), `maxSpotsPerBooking`, `maxTicketsPerBooking`. Turn them into plain lines: "10 visits", "Weekdays 9:00–17:00".
@@ -123,7 +123,8 @@ Answer:
 | `400` | `gift_card_code_invalid`, `code_not_applicable` | Not a gift card code of this business. |
 | `400` | `gift_card_expired`, `gift_card_depleted`, `gift_card_currency_mismatch` | The card cannot pay for this. |
 | `400` | add-on codes, as in `addons.md` | The add-on selection was refused. |
-| `403` | `access_denied` | A guest purchase without `client`, or the plugin is off. |
+| `403` | `client_data_is_required` | A guest purchase without `client`. Ask for the details. |
+| `500` / `404` | | The Subscriptions plugin is off: the purchase answers `500`, the code check `404`. Hide memberships (`api-basics.md`). |
 | `409` | `no_spots_available` | The membership is sold out. |
 | `409` | `insufficient_amount` | The card's balance changed meanwhile. Try again. |
 | `409` | `subscription_already_activated` | A repeated submit of a purchase that was already completed. Treat it as success and reload. |
@@ -140,26 +141,24 @@ Answer:
     "code": "M7Q2-KX4P",
     "status": "active",
     "activeFrom": "2026-06-10T12:03:00Z",
-    "expiresAt": "2026-09-10T12:03:00Z",
     "duration": "P3M",
-    "limitations": { "bookingsCount": 10 },
-    "usages": [{ "id": "...", "bookingID": "00000000-0000-4000-8000-000000000040", "status": "confirmed", "createdAt": "..." }],
-    "addons": []
+    "limitations": { "bookingsCount": 10 }
   }
 ]
 ```
 
 - **Use it**: the membership's `code` is sent as the booking's `code` (`codes.md`); the booking is then covered by the membership. Offer the customer's active memberships as a choice at checkout instead of asking them to type the code.
-- **Visits used**: `usages` lists the bookings made with it (`status` `confirmed` or `cancelled`). The visits left are not returned as a number and can differ from `bookingsCount` minus the used ones, because the business can add visits and unused ones can roll over. Rely on the check before booking (`codes.md`), which answers `canApply: false` when nothing is left.
-- **Statuses**: `active` (usable until `expiresAt`); `pending_payment` (waiting for payment); `failed` (payment failed); `awaiting_refund` (payment received but could not be used; the business will refund it: say "contact the business"); `refunded`; `cancelled`; `inactive`.
-- `GET .../client/purchases/{itemID}` returns one.
+- **Visits**: the customer routes return neither the bookings made with a membership nor the visits left. Do not show a count. Rely on the check before booking (`codes.md`), which answers `canApply: false` when nothing is left.
+- **Until when**: an `active` membership lasts `duration` from `activeFrom` (which can be later than the purchase). Show that end date. `expiresAt` is only the payment deadline of a `pending_payment` purchase; it is gone once the membership is active.
+- **What the list holds**: only paid memberships, in these statuses: `active`; `awaiting_refund` (payment received but could not be used; the business will refund it: say "contact the business"); `refunded`; `cancelled`; `inactive`. A purchase still waiting for its payment (`pending_payment`) or whose payment failed (`failed`) is not listed: a just-bought membership appears once the payment is confirmed. Read those two from the purchase answer or `GET .../client/purchases/{itemID}`, which returns one in any status.
+- `addons` appears only when the membership has add-ons.
 
 ### Renew
 
 `POST .../client/purchases/renew` with `{ "ids": ["<membership id>"], "allowPartialRenewal": false }` buys another period of the customer's memberships at today's price. It answers like a purchase, with a `paymentURL`.
 
 - `409 subscription_partial_renew_not_available`: the business stops selling the membership before a full new period would end. Offer the shorter period with `allowPartialRenewal: true`, priced for the time left.
-- `409 one_or_more_items_have_expired`: the membership is no longer sold. Show the memberships for sale instead.
+- `409 one_or_more_items_have_expired`: this membership ended too long ago to renew (past the business's renewal window). Offer a new purchase instead.
 - Renewals take no code and no add-ons.
 
 ## Cart (signed in)

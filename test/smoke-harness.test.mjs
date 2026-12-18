@@ -1,10 +1,43 @@
 // Tests of the smoke harness's Node parts: the live client script against the fake API, and the
 // fake API's own rules (so the browser smoke test can trust it to refuse what the real API refuses).
 import assert from "node:assert/strict";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import http from "node:http";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { after, before, test } from "node:test";
 import { FAKE_API_KEY, FAKE_COMPANY_ID, startFakeApi } from "../evals/smoke/fake-api.mjs";
 import { bookAndCancel } from "../evals/smoke/live-client.mjs";
-import { smokeEnv } from "../evals/smoke/smoke-env.mjs";
+import { BUILT_IN_SITE, createSiteServer } from "../evals/smoke/serve.mjs";
+import { smokeEnv, smokeService } from "../evals/smoke/smoke-env.mjs";
+
+const SERVICE_ID = "00000000-0000-4000-8000-000000000010";
+const json = { "x-api-key": FAKE_API_KEY, "Content-Type": "application/json" };
+const dirs = [];
+after(async () => Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true }))));
+
+/** Starts a server on a free port and returns its base URL and a closer. */
+async function listen(server) {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((r) => server.close(r)) };
+}
+
+/** Books the first free time on a fake and returns the access token. */
+async function bookOn(fake) {
+  const slots = await fetch(`${fake.url}/client/companies/${FAKE_COMPANY_ID}/services/${SERVICE_ID}/times`, {
+    method: "POST",
+    headers: json,
+    body: JSON.stringify({ from: "2000-01-01T00:00:00Z", to: "2100-01-01T00:00:00Z" }),
+  }).then((r) => r.json());
+  const [resourceID, list] = Object.entries(slots.times)[0];
+  const res = await fetch(`${fake.url}/client/bookings`, {
+    method: "POST",
+    headers: json,
+    body: JSON.stringify({ companyID: FAKE_COMPANY_ID, serviceID: SERVICE_ID, resourceID, startTime: list[0].startTime, spots: 1, client: { email: "smoke-test@example.com" } }),
+  });
+  assert.equal(res.status, 200);
+  return res.json();
+}
 
 let api;
 before(async () => {
@@ -78,4 +111,130 @@ test("smokeEnv books on the fake API unless the demo key is set", () => {
   assert.deepEqual([live.live, live.region, live.apiKey, live.baseUrl], [true, "us", "k", undefined]);
   assert.throws(() => smokeEnv({ BOOKLA_DEMO_API_KEY: "k" }), /BOOKLA_DEMO_COMPANY_ID is required/);
   assert.throws(() => smokeEnv({ BOOKLA_DEMO_REGION: "eu-west" }), /must be "eu" or "us"/);
+});
+
+test("smokeEnv refuses a generated site without the demo company: it would not call the fake", () => {
+  assert.throws(() => smokeEnv({ SMOKE_SITE_DIR: "/tmp/site" }), /need the demo company/);
+  assert.throws(() => smokeEnv({ SMOKE_SITE_URL: "http://localhost:3000/" }), /need the demo company/);
+  const live = smokeEnv({ BOOKLA_DEMO_API_KEY: "k", BOOKLA_DEMO_COMPANY_ID: "c", SMOKE_SITE_URL: "http://localhost:3000/" });
+  assert.equal(live.servesSite, false);
+});
+
+test("smokeService: the configured service, else the first fixed service with the instant policy", () => {
+  const list = [
+    { id: "a", type: "fixed", settings: { bookingPolicy: "prepayment" } },
+    { id: "b", type: "fixed", settings: { bookingPolicy: "confirmation" } },
+    { id: "c", type: "group", settings: { bookingPolicy: "instant" } },
+    { id: "d", type: "fixed", settings: {} },
+    { id: "e", type: "fixed", settings: { bookingPolicy: "instant" } },
+  ];
+  assert.equal(smokeService(list)?.id, "e");
+  assert.equal(smokeService(list, "b")?.id, "b");
+  assert.equal(smokeService(list, "zzz"), undefined);
+  assert.equal(smokeService(list.slice(0, 4)), undefined);
+});
+
+test("the fake answers the flags as without the Booking Rules plugin, and the guest cancel still works", async () => {
+  const fake = await startFakeApi();
+  try {
+    const booking = await bookOn(fake);
+    assert.equal(booking.status, "confirmed");
+    const guest = `${fake.url}/public/companies/${FAKE_COMPANY_ID}/bookings/access/${encodeURIComponent(booking.accessToken)}`;
+    const shown = await fetch(guest).then((r) => r.json());
+    assert.deepEqual([shown.reschedulingAllowed, shown.cancellationAllowed], [false, false]);
+    assert.equal(shown.accessToken, undefined);
+    const cancel = await fetch(`${guest}/cancel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    assert.equal(cancel.status, 200);
+    const left = await fetch(`${fake.url.replace(/\/api\/v1$/, "")}/__fake/bookings`).then((r) => r.json());
+    assert.deepEqual(left.map((b) => [b.id, b.status]), [[booking.id, "cancelled"]]);
+    assert.ok(left.every((b) => Object.keys(b).sort().join() === "id,startTime,status"), "no tokens in the listing");
+  } finally {
+    await fake.close();
+  }
+});
+
+test("the fake's modes: Booking Rules on gives the flags; the confirmation policy books pending", async () => {
+  const withRules = await startFakeApi({ bookingRules: true });
+  const confirmation = await startFakeApi({ policy: "confirmation" });
+  try {
+    const a = await bookOn(withRules);
+    const shown = await fetch(`${withRules.url}/public/companies/${FAKE_COMPANY_ID}/bookings/access/${encodeURIComponent(a.accessToken)}`).then((r) => r.json());
+    assert.deepEqual([shown.reschedulingAllowed, shown.cancellationAllowed], [true, true]);
+    const b = await bookOn(confirmation);
+    assert.deepEqual([b.status, b.bookingPolicy], ["pending", "confirmation"]);
+    const list = await fetch(`${confirmation.url}/client/companies/${FAKE_COMPANY_ID}/services`, { headers: json }).then((r) => r.json());
+    assert.equal(list[0].settings.bookingPolicy, "confirmation");
+  } finally {
+    await withRules.close();
+    await confirmation.close();
+  }
+});
+
+test("the fake answers an empty times window with 404, as some real windows do", async () => {
+  const res = await fetch(`${api.url}/client/companies/${FAKE_COMPANY_ID}/services/${SERVICE_ID}/times`, {
+    method: "POST",
+    headers: json,
+    body: JSON.stringify({ from: "2000-01-01T00:00:00Z", to: "2000-01-02T00:00:00Z" }),
+  });
+  assert.equal(res.status, 404);
+  assert.equal((await res.json()).code, "no_record_found");
+});
+
+test("the live client script takes a 404 day as no free times and moves on to the next day", async () => {
+  const fake = await startFakeApi();
+  let timesCalls = 0;
+  // A proxy that answers the first times request with the real API's 404.
+  const proxy = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    if (req.url.endsWith("/times") && timesCalls++ === 0) {
+      res.writeHead(404, { "Content-Type": "application/json" }).end('{"code":"no_record_found","message":"No available times found"}');
+      return;
+    }
+    const answer = await fetch(`${fake.url.replace(/\/api\/v1$/, "")}${req.url}`, {
+      method: req.method,
+      headers: Object.fromEntries(Object.entries(req.headers).filter(([k]) => !["host", "content-length", "connection"].includes(k))),
+      body: chunks.length ? Buffer.concat(chunks) : undefined,
+    });
+    res.writeHead(answer.status, { "Content-Type": "application/json" }).end(await answer.text());
+  });
+  const { base, close } = await listen(proxy);
+  try {
+    const lines = [];
+    const result = await bookAndCancel({ region: "eu", apiKey: FAKE_API_KEY, companyId: FAKE_COMPANY_ID, baseUrl: `${base}/api/v1`, email: "smoke-test@example.com", log: (l) => lines.push(l) });
+    assert.equal(result.status, "cancelled");
+    assert.match(lines.join("\n"), /none \(404\)/);
+    assert.ok(timesCalls >= 2);
+  } finally {
+    await close();
+    await fake.close();
+  }
+});
+
+test("the site server: the site's own config.js and client win; the built-in site gets ours; SPA fallback", async () => {
+  const site = await mkdtemp(path.join(tmpdir(), "bookla-site-"));
+  dirs.push(site);
+  await writeFile(path.join(site, "index.html"), "<p>generated</p>");
+  await writeFile(path.join(site, "config.js"), "export default { own: true };\n");
+  await mkdir(path.join(site, "assets"));
+  await writeFile(path.join(site, "assets/app.css"), "p{}");
+  const config = { region: "eu", apiKey: "k", companyId: "c" };
+  const own = await listen(createSiteServer({ siteDir: site, config }));
+  const builtIn = await listen(createSiteServer({ siteDir: BUILT_IN_SITE, config }));
+  try {
+    assert.match(await fetch(`${own.base}/config.js`).then((r) => r.text()), /own: true/);
+    assert.match(await fetch(`${builtIn.base}/config.js`).then((r) => r.text()), /"apiKey":"k"/);
+    assert.match(await fetch(`${own.base}/bookla-client.js`).then((r) => r.text()), /createBooklaClient/);
+    await writeFile(path.join(site, "bookla-client.js"), "// the site's own\n");
+    assert.equal(await fetch(`${own.base}/bookla-client.js`).then((r) => r.text()), "// the site's own\n");
+    const spa = await fetch(`${own.base}/manage/abc`);
+    assert.equal(spa.status, 200);
+    assert.equal(await spa.text(), "<p>generated</p>");
+    assert.equal((await fetch(`${own.base}/assets/missing.css`)).status, 404);
+    assert.equal((await fetch(`${own.base}/assets/app.css`)).status, 200);
+    assert.equal((await fetch(`${own.base}/..%2f..%2fetc%2fpasswd`)).status, 403);
+  } finally {
+    await own.close();
+    await builtIn.close();
+  }
 });

@@ -1,10 +1,21 @@
 #!/usr/bin/env node
 // A stand-in for the Bookla client API, for running the smoke test without the demo company.
-// It serves one fixed service with a few free times, and the guest booking and manage routes,
-// and it refuses requests that break the client API's rules (wrong key, two credentials,
-// a credential on a guest route), so the smoke test still catches those mistakes offline.
+// It serves one fixed service with a few free times, and the guest booking and manage routes.
+//
+// It is STRICTER than the real API on purpose. The real API, sent both a key and a token, uses the
+// key and treats the request as a guest; sent a key on a /public guest route, it ignores the key.
+// The fake refuses both (400), so a site that sends a credential where the skills say not to
+// fails offline instead of working by accident. A wrong key is refused, as the real API does.
+//
+// Like the real API without the business's Booking Rules plugin, it answers reschedulingAllowed
+// and cancellationAllowed false by default, and the guest cancel still works.
 //
 //   node fake-api.mjs        listens on SMOKE_FAKE_API_PORT (default 4174)
+//   SMOKE_FAKE_BOOKING_RULES=1   answer the flags as with the Booking Rules plugin on
+//   SMOKE_FAKE_POLICY=confirmation   the service needs the business's confirmation: bookings stay pending
+//
+// GET /__fake/bookings lists the bookings it holds ({ id, startTime, status }, no tokens), so the
+// smoke test can check that it left nothing uncancelled.
 
 import { randomBytes, randomUUID } from "node:crypto";
 import http from "node:http";
@@ -18,10 +29,16 @@ const TIME_ZONE = "Europe/Riga";
 
 /**
  * Starts the fake API.
- * @param {{ port?: number, apiKey?: string, companyId?: string }} [options]
- * @returns {Promise<{ url: string, close: () => Promise<void>, requests: object[] }>}
+ * @param {{ port?: number, apiKey?: string, companyId?: string, bookingRules?: boolean, policy?: "instant" | "confirmation" }} [options]
+ * @returns {Promise<{ url: string, close: () => Promise<void>, requests: object[], bookings: Map<string, object> }>}
  */
-export function startFakeApi({ port = 0, apiKey = FAKE_API_KEY, companyId = FAKE_COMPANY_ID } = {}) {
+export function startFakeApi({
+  port = 0,
+  apiKey = FAKE_API_KEY,
+  companyId = FAKE_COMPANY_ID,
+  bookingRules = false,
+  policy = "instant",
+} = {}) {
   const bookings = new Map(); // accessToken -> booking
   const requests = [];
 
@@ -32,7 +49,7 @@ export function startFakeApi({ port = 0, apiKey = FAKE_API_KEY, companyId = FAKE
     type: "fixed",
     color: "#1E88E5",
     timeZone: TIME_ZONE,
-    settings: { currency: "EUR", bookingPolicy: "instant", duration: "PT1H", timeInterval: "PT1H" },
+    settings: { currency: "EUR", bookingPolicy: policy, duration: "PT1H", timeInterval: "PT1H" },
     resources: [{ id: RESOURCE_ID, companyID: companyId, name: "Room 1", color: "#43A047" }],
     tickets: [],
     metaData: {},
@@ -81,6 +98,9 @@ export function startFakeApi({ port = 0, apiKey = FAKE_API_KEY, companyId = FAKE
       return;
     }
     if (url.pathname === "/health") return send(200, { ok: true });
+    if (req.method === "GET" && url.pathname === "/__fake/bookings") {
+      return send(200, [...bookings.values()].map(({ id, startTime, status }) => ({ id, startTime, status })));
+    }
 
     let body;
     if (req.method !== "GET") {
@@ -123,6 +143,8 @@ export function startFakeApi({ port = 0, apiKey = FAKE_API_KEY, companyId = FAKE
       if (m[3] === "dates") {
         return send(200, { timeZone: TIME_ZONE, dates: { [RESOURCE_ID]: [...new Set(inWindow.map(localDate))] } });
       }
+      // The real API answers some empty windows with 404 instead of an empty map.
+      if (!inWindow.length) return fail(404, "no_record_found", "No available times found");
       return send(200, {
         timeZone: TIME_ZONE,
         times: {
@@ -157,8 +179,8 @@ export function startFakeApi({ port = 0, apiKey = FAKE_API_KEY, companyId = FAKE
         spots: 1,
         price: 4000,
         currency: "EUR",
-        status: "confirmed",
-        bookingPolicy: "instant",
+        status: policy === "instant" ? "confirmed" : "pending",
+        bookingPolicy: policy,
         accessToken,
         metaData: body.metaData ?? {},
         createdAt: new Date().toISOString(),
@@ -171,13 +193,14 @@ export function startFakeApi({ port = 0, apiKey = FAKE_API_KEY, companyId = FAKE
       const booking = m[1] === companyId ? bookings.get(decodeURIComponent(m[2])) : undefined;
       if (!booking) return fail(500, "internal_error", "Internal server error");
       if (req.method === "GET" && !m[3]) {
-        const future = Date.parse(booking.startTime) > Date.now();
-        const open = future && booking.status === "confirmed";
+        // The flags come from the Booking Rules plugin, for future confirmed bookings only.
+        const open = bookingRules && Date.parse(booking.startTime) > Date.now() && booking.status === "confirmed";
+        const { accessToken: _token, ...shown } = booking;
         return send(200, {
-          ...booking,
+          ...shown,
           reschedulingAllowed: open,
           cancellationAllowed: open,
-          cancellationRefundPercentage: 0,
+          cancellationRefundPercentage: open ? 100 : 0,
           service: { id: service.id, name: service.name, type: service.type, timeZone: TIME_ZONE, tickets: [] },
           resource: service.resources[0],
           contactDetails: { email: "hello@example.com" },
@@ -200,6 +223,7 @@ export function startFakeApi({ port = 0, apiKey = FAKE_API_KEY, companyId = FAKE
       resolve({
         url: `http://127.0.0.1:${actual}/api/v1`,
         requests,
+        bookings,
         close: () => new Promise((done) => server.close(() => done())),
       });
     });
@@ -212,6 +236,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     port,
     apiKey: process.env.BOOKLA_DEMO_API_KEY || FAKE_API_KEY,
     companyId: process.env.BOOKLA_DEMO_COMPANY_ID || FAKE_COMPANY_ID,
+    bookingRules: process.env.SMOKE_FAKE_BOOKING_RULES === "1",
+    policy: process.env.SMOKE_FAKE_POLICY === "confirmation" ? "confirmation" : "instant",
   });
   console.log(`fake Bookla API at ${api.url}`);
 }

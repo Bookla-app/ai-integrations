@@ -20,7 +20,7 @@ Rules that hold for every Bookla page, whatever the framework. The other referen
 
 ## Money
 
-- Amounts are integers in the currency's minor unit. Format them with `formatMoney(amount, currency, locale)` (it knows that JPY has no cents), never by dividing by 100 by hand.
+- Amounts are hundredths of the currency unit for every currency, JPY included (`api-basics.md`). Format them with `formatMoney(amount, currency, locale)`, never with your own arithmetic: the currency's usual decimals (none for JPY) do not change the stored scale.
 - Never add amounts of different currencies.
 - Show the price the API answered (times, code check, add-on check, purchase answer). Never compute prices, taxes or discounts in the page.
 - When `comparedAmount` (or `comparedPrice`) is higher than the price, show it crossed out.
@@ -33,11 +33,21 @@ One step at a time, with a visible summary of what is chosen so far, and a way b
 1. **Service**: name, price "from", length. One service: skip this step.
 2. **Choices the type needs**: length (`flexible`), places (`group`), tickets (`ticket`), nights (`days`). See `services-and-availability.md`.
 3. **Date**: a calendar with only the free days enabled (dates route), for the visible month.
-4. **Time**: the free times of that day as buttons, with the price, and places left for `group` and `ticket`. Several resources: group times by resource, or show each time once and pick a resource (keep the resource with the time).
+4. **Time** (not for `days`, see below): the free times of that day as buttons, with the price, and places left for `group` and `ticket`. Several resources: group times by resource, or show each time once and pick a resource (keep the resource with the time).
 5. **Extras**: add-ons (`addons.md`) and the code field (`codes.md`), if the business uses them.
 6. **Details**: for a guest, email (required), first and last name, plus any extra fields the business wants, sent in `metaData`. Signed in: show the customer's email instead and skip the form.
 7. **Review and book**: everything chosen, the final price, and what happens next ("You'll pay on the next page" for prepayment).
 8. **Done**: the confirmation or the payment redirect (`bookings.md`, `payment-return.md`), and the manage link.
+
+### What each service type needs
+
+| `type` | Before the times | The time step | In the summary |
+|---|---|---|---|
+| `fixed` | Nothing | Free times of the day | Start, and the length from `settings.duration` |
+| `flexible` | A length picker (steps of `settings.timeInterval`, or the lengths the business names); fetch dates and times with that `duration` | Free times for that length, each with its price | Start and end |
+| `group` | A places stepper starting at 1; fetch with `spots` | Each time shows the places left (`spotsAvailable`); the stepper's maximum is the chosen time's `spotsAvailable` | Places, and the price from the answer |
+| `ticket` | A quantity stepper per ticket type in `tickets`, by name; fetch with the non-zero `tickets` | Each time shows its price per type (`ticketPrices`) and the places left | Quantity per type and the total from the answer, never multiplied in the page |
+| `days` | A check-in date (calendar of free days) and the number of nights; fetch with `duration` `P<nights>D` | No time grid: the chosen day usually has one start, so select it; if it has none, the stay is not free | Check-in and check-out dates and the price for the stay; after booking, the booking's `startTime` and `endTime` give the check-in and check-out times |
 
 Other rules for the flow:
 

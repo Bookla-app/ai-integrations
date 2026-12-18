@@ -44,7 +44,6 @@ GET /api/v1/client/companies/{companyID}/resources/{resourceID}
       "bookingPolicy": "prepayment",
       "duration": "PT1H",
       "timeInterval": "PT30M",
-      "availabilityPeriod": "P60D",
       "tax": { "rate": 21, "inclusive": true }
     },
     "resources": [{ "id": "00000000-0000-4000-8000-000000000020", "name": "Kayak 1", "color": "#43A047" }],
@@ -54,9 +53,9 @@ GET /api/v1/client/companies/{companyID}/resources/{resourceID}
 ]
 ```
 
-- `settings` has only the fields that apply. `checkInTime` and `checkOutTime` (`15:00`) appear on `days` services.
+- `settings` can hold `currency`, `bookingPolicy`, `duration`, `timeInterval`, `bufferBefore`, `bufferAfter` and `tax`, each only when the merchant set it. Nothing else of the merchant's settings is returned: how far ahead customers can book, check-in and check-out times and similar rules show only in what the dates and times answers contain. Never offer a day the dates answer does not list.
 - `settings.bookingPolicy` says what happens after booking: see `bookings.md`.
-- `settings.availabilityPeriod` limits how far ahead customers can book; do not offer dates beyond it.
+- No `settings.currency` means the service has no prices: its times carry no `price`, and its bookings no `currency`.
 - `metaData` is the merchant's own data, for example an image URL or a short description, if they set one.
 - A malformed company or service ID gets `400`; a key of another company gets `403`.
 
@@ -73,7 +72,7 @@ The type decides the booking UI and what the times request needs.
 | `days` | Check-in and check-out dates | `duration` in days, for example `P3D` for three nights | `duration`, `spots: 1` |
 
 - **flexible**: offer lengths in steps of `settings.timeInterval` (or the steps the merchant names). A length the merchant's prices do not cover gets `409` ("Flexible service with unhandled duration"): drop that option.
-- **days**: the times request returns start times on each check-in day; the booking runs from `checkInTime` on the first day to `checkOutTime` on the last.
+- **days**: the times request returns the possible check-in days as start times. The merchant's check-in and check-out times are applied when the booking is made: show the booking's `startTime` and `endTime` as the check-in and check-out. Before booking, show the chosen days and nights, not clock times.
 - **group** and **ticket**: the answer has places left (`spotsAvailable`), so the site can show "4 of 10 left".
 
 ## Resources
@@ -120,7 +119,7 @@ Answer:
 ```
 
 - The key of `times` is the resource to book. When several resources are free at the same time, either let the customer pick, or pick one and keep its ID with the slot.
-- `price.amount` is what this booking would cost, in minor units. Show `comparedAmount`, when present, crossed out.
+- `price.amount` is what this booking would cost, in hundredths of the currency unit. Show `comparedAmount` crossed out when it is greater than `amount`. `price` is missing when the service has no currency.
 - `spotsAvailable`, `totalSpots` and `bookedSpots` are present for `group` and `ticket`. `ticket` slots also have `ticketPrices` (ticket ID to price), `totalSpotsPerTicket` and `bookedSpotsPerTicket`.
 - Slots in each list are sorted by `startTime`. Resources with no free time are left out. `"times": {}` is a normal answer meaning "nothing free"; some windows answer `404` ("No available times found") instead. Treat both as "no free times".
 - Past times are left out.

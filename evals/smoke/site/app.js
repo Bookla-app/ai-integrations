@@ -57,11 +57,10 @@ function choice(label, testId, onPick, ariaLabel) {
 async function loadServices() {
   try {
     const services = await bookla.services.list();
-    // A fixed service that needs no payment keeps the smoke booking free.
-    const usable = services.filter(
-      (s) =>
-        (config.serviceId ? s.id === config.serviceId : s.type === "fixed") &&
-        !["prepayment", "deposit"].includes(s.settings?.bookingPolicy ?? ""),
+    // The configured service, or fixed services with the instant policy: no payment and no
+    // waiting for the business (the same rule as smokeService in smoke-env.mjs).
+    const usable = services.filter((s) =>
+      config.serviceId ? s.id === config.serviceId : s.type === "fixed" && s.settings?.bookingPolicy === "instant",
     );
     $("services-loading").hidden = true;
     if (!usable.length) {
@@ -134,6 +133,11 @@ async function pickDay(day) {
     $("live").textContent = `${slots.length} free times`;
   } catch (err) {
     $("times").replaceChildren();
+    // Some empty windows answer 404 instead of an empty map.
+    if (err instanceof BooklaError && err.status === 404) {
+      $("times").textContent = "No free times on this day.";
+      return;
+    }
     showError(err);
   }
 }

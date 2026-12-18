@@ -11,7 +11,7 @@
 // - The body (after the frontmatter) is under 500 lines; detail goes in references/.
 //
 // Content rules (skills/, shared/, evals/): this repository is public, so
-// - no UUID except the documentation placeholders 00000000-0000-4000-8000-0000000000XX;
+// - no UUID except the documentation placeholders 00000000-0000-4000-8000-0000000000XX and the nil UUID;
 // - no string that looks like an API key (32 or more letters and digits mixed).
 
 import { existsSync } from "node:fs";
@@ -25,6 +25,8 @@ export const MAX_BODY_LINES = 500;
 const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const UUID = /\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b/g;
 const PLACEHOLDER_UUID = /^00000000-0000-4000-8000-0000000000[0-9a-f]{2}$/;
+// The API answers the nil UUID for "none" (for example a code's clientID); the references show it.
+const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 const KEY_LIKE = /\b(?=[A-Za-z0-9]*[0-9])(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{32,}\b/g;
 const SCANNED_DIRS = ["skills", "shared", "evals"];
 const SCANNED_EXT = new Set([".md", ".ts", ".js", ".mjs", ".cjs", ".json", ".html", ".css", ".yaml", ".yml", ".txt"]);
@@ -116,7 +118,7 @@ export function scanContent(rel, text) {
   const lines = text.split("\n");
   lines.forEach((line, i) => {
     for (const m of line.matchAll(UUID)) {
-      if (!PLACEHOLDER_UUID.test(m[0].toLowerCase())) {
+      if (!PLACEHOLDER_UUID.test(m[0].toLowerCase()) && m[0] !== NIL_UUID) {
         problems.push(`${rel}:${i + 1}: UUID ${m[0]} (use a placeholder such as 00000000-0000-4000-8000-000000000001)`);
       }
     }

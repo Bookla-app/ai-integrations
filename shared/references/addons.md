@@ -1,6 +1,6 @@
 # Add-ons
 
-Optional extras sold with a booking or a membership, for example a towel, insurance or breakfast. They come from the business's Add-ons plugin. If the plugin is off, the routes answer as if there were none, so the site simply shows no add-ons.
+Optional extras sold with a booking or a membership, for example a towel, insurance or breakfast. They come from the business's Add-ons plugin. **If the plugin is off, the routes fail** (`500`, or `404` for membership add-ons) instead of answering an empty list. So treat any failure of a list call as "no add-ons": hide the section and let the customer book or buy without them.
 
 ```http
 GET /api/v1/companies/{companyID}/plugins/addons/client/services/{serviceID}
@@ -69,9 +69,9 @@ GET /api/v1/companies/{companyID}/plugins/addons/client/subscriptions/{subscript
 - **A single add-on**: a checkbox, plus a quantity picker when `maxQuantity` is not 1. `maxQuantity: 0` means no upper limit.
 - **A group**: radio buttons. At most one member can be chosen; exactly one when the group `isRequired`. Add a "None" option to groups that are not required.
 - **Required single add-ons** (`isRequired: true` on an `addon` item) are not enforced by Bookla. If it matters, pre-select it in the UI.
-- **Prices**: `priceCents` is the unit price in minor units, before the duration multiplier. With `taxInclusive: false`, the tax is added on top.
+- **Prices**: `priceCents` is the unit price in hundredths of the currency unit, before the duration multiplier. With `taxInclusive: false`, the tax is added on top.
 - **Duration multiplier**: when `durationMultiplierEnabled`, the charge scales with the booking length, for example "€5 per 30 minutes": a 1-hour booking pays for 2 units. Show the price as "€5.00 per 30 min" and take the total from the check.
-- A service with no add-ons, an unknown service, or the plugin off: `"items": []`.
+- A service with no add-ons: `"items": []`. With the plugin off the call fails (see the top of this page): show no add-ons.
 
 ## Check and price a selection
 
@@ -120,8 +120,7 @@ Answer:
 ```
 
 - `total` is what the add-ons add to the booking's price. Show the booking price plus `total` as the amount to pay.
-- `items` are not in order: match them by `addonId` (lower-case `d` in the answer, `addonID` in the request). `items` is `null` when nothing was chosen.
-- `valid: false` with `200` and zero totals means the plugin is off: hide the add-ons.
+- `items` are not in order: match them by `addonId` (lower-case `d` in the answer, `addonID` in the request). `items` is `[]` when nothing was chosen.
 
 Errors are `400`, with one of these codes. Show the message next to the add-ons:
 
@@ -160,6 +159,6 @@ The booking's `price` then includes the add-ons. The booking and its manage page
 - The link ID is `subscriptionAddonID`, and each item has `billingCycle` (`once`: charged with the purchase).
 - No tax fields and no duration multiplier: the membership's own tax settings apply.
 - There is no check route: the purchase and the cart check the selection (`memberships.md`).
-- An unknown, archived or hidden membership answers `404 subscription_not_found`.
+- An unknown or archived membership answers `404 subscription_not_found`, and so does **every** membership while the Add-ons plugin is off. Treat a failure here as "no add-ons" and keep the purchase going; do not tell the customer the membership is missing.
 
 Send the selection per membership item as `addons: [{ "addonID": "...", "quantity": 1 }]` when buying it.

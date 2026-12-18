@@ -80,14 +80,6 @@ export interface ServiceSettings {
   timeInterval?: string;
   bufferBefore?: string;
   bufferAfter?: string;
-  /** ISO 8601 duration: how far ahead customers can book. */
-  availabilityPeriod?: string;
-  /** `days` services: check-in time of day, for example `15:00`. */
-  checkInTime?: string;
-  /** `days` services: check-out time of day, for example `11:00`. */
-  checkOutTime?: string;
-  allowOngoingSlot?: boolean;
-  exclusiveSlot?: boolean;
   tax?: ServiceTax;
 }
 
@@ -166,19 +158,22 @@ export interface AvailabilityRequest {
   tickets?: Record<string, number>;
 }
 
-/** A price in minor units (1000 = 10.00). */
+/** A price. Amounts are hundredths of the currency unit for every currency (1050 = 10.50; JPY too). */
 export interface Price {
+  /** Hundredths of the currency unit, for every currency (JPY too): 1050 is 10.50. */
   amount: number;
-  /** The price before a discount, to show crossed out. */
+  /** The price before a discount, to show crossed out when it is greater than `amount`. */
   comparedAmount?: number;
-  currency: string;
+  /** Missing when the service has no currency set. */
+  currency?: string;
 }
 
 /** A free start time. */
 export interface TimeSlot {
   startTime: string;
   duration: string;
-  price: Price;
+  /** Missing when the service has no currency set (then there is nothing to pay). */
+  price?: Price;
   /** `group` and `ticket` only. */
   spotsAvailable?: number;
   totalSpots?: number;
@@ -266,9 +261,10 @@ export interface Booking {
   startTime: string;
   endTime: string;
   duration: string;
-  /** Final price in minor units, after codes and with add-ons. */
+  /** Final price in hundredths of the currency unit, after codes and with add-ons. */
   price: number;
-  currency: string;
+  /** Missing when the service has no currency set. */
+  currency?: string;
   spots: number;
   type: ServiceType;
   bookingPolicy: BookingPolicy;
@@ -299,8 +295,8 @@ export interface BulkBookingResult {
   /** One payment for all bookings, when payment is needed. */
   paymentURL?: string;
   transactionID?: string;
-  totalAmount: number;
-  currency: string;
+  totalAmount?: number;
+  currency?: string;
 }
 
 /** Paging for the customer's bookings. */
@@ -376,11 +372,12 @@ export interface ManagedBooking {
   pluginData?: Metadata;
   paymentURL?: string;
   paymentExpiresAt?: string;
-  /** Set for bookings of a recurring series, which guests cannot reschedule. */
-  recurringID?: string;
-  /** Whether a reschedule would be accepted now. */
+  /** Whether a reschedule would be accepted now. Always false when the business has no Booking Rules plugin. */
   reschedulingAllowed?: boolean;
-  /** Always true for a future confirmed booking: cancelling is never blocked. */
+  /**
+   * True for a future confirmed booking when the business has the Booking Rules plugin, false otherwise.
+   * Not a permission: the cancel call works either way (see guest-manage-booking.md).
+   */
   cancellationAllowed?: boolean;
   /** 0 to 100: the refund on cancelling now. Only prepayment and deposit bookings get money back. */
   cancellationRefundPercentage?: number;
@@ -406,7 +403,7 @@ export interface CodeCheckRequest {
 /** Whether a code applies to a booking, and the price with it. */
 export interface CodeCheckResult {
   canApply: boolean;
-  /** The booking price with the code, in minor units. */
+  /** The booking price with the code, in hundredths of the currency unit. */
   price: number;
   /** Set when only this client may use the code. */
   clientID?: string;
@@ -600,6 +597,10 @@ export interface Payment {
   itemID?: string;
   itemIDs?: string[];
   itemType?: string;
+  /** For `plugin` items: `subscription` (memberships) or `giftcards`. */
+  pluginNamespace?: string;
+  providerType?: string;
+  referenceID?: string;
   purchaseName?: string;
   taxRate?: number;
   taxInclusive?: boolean;
@@ -719,7 +720,7 @@ export interface AppliedCode {
 /** The result of a membership purchase or checkout. */
 export interface MembershipPurchaseResult {
   items: MembershipContract[];
-  /** What is left to pay, in minor units. 0 when a gift card paid it all. */
+  /** What is left to pay, in hundredths of the currency unit. 0 when a gift card paid it all. */
   price: number;
   currency: string;
   tax?: number;
@@ -781,7 +782,7 @@ export interface GiftCard {
 /** The body of giftCards.purchase. */
 export interface GiftCardPurchaseRequest {
   giftCardID: string;
-  /** `custom` cards only, in minor units. */
+  /** `custom` cards only, in hundredths of the currency unit. */
   amount?: number;
   /** For example the recipient's name and a message. */
   metaData?: Metadata;
@@ -1057,7 +1058,13 @@ export function createBooklaClient(options: BooklaClientOptions) {
         if (!current || !current.refreshToken) return null;
         const res = await send("POST", baseUrl + ENDPOINTS["auth.refresh"][1], { bearer: current.refreshToken }, undefined);
         if (!res.ok) {
-          if (res.status === 400 || res.status === 401 || res.status === 403) await writeTokens(null);
+          if (res.status === 400 || res.status === 401 || res.status === 403) {
+            // A refresh ends the old pair at once. If another tab or client refreshed meanwhile, the
+            // store holds a newer pair: keep it instead of signing the customer out.
+            const latest = await readTokens();
+            if (latest && latest.refreshToken && latest.refreshToken !== current.refreshToken) return latest;
+            await writeTokens(null);
+          }
           return null;
         }
         const fresh = (await res.json()) as BooklaTokens;
@@ -1097,8 +1104,11 @@ export function createBooklaClient(options: BooklaClientOptions) {
     }
     let res = await send(method, url, { bearer: tokens.accessToken }, params.body);
     if (res.status === 401) {
-      const fresh = await refreshTokens();
-      if (fresh) res = await send(method, url, { bearer: fresh.accessToken }, params.body);
+      // Another call may have refreshed while this one was in flight (a refresh ends the old pair):
+      // retry with the stored pair if it is newer, and refresh only if it is not.
+      const latest = await readTokens();
+      const next = latest && latest.accessToken !== tokens.accessToken ? latest : await refreshTokens();
+      if (next) res = await send(method, url, { bearer: next.accessToken }, params.body);
     }
     return parseResponse<T>(res);
   }
@@ -1543,16 +1553,17 @@ export type BooklaClient = ReturnType<typeof createBooklaClient>;
 // ---------------------------------------------------------------------------
 
 /**
- * Formats a price in minor units (1000 = 10.00 for EUR) as money.
- * @param minorUnits The amount in the currency's minor unit.
- * @param currency ISO 4217 code, for example `EUR`.
+ * Formats a Bookla amount as money. Bookla amounts are hundredths of the currency unit for every
+ * currency, JPY included: 1050 is €10.50, and 105000 is ¥1,050.
+ * @param amount The amount as the API gives it.
+ * @param currency ISO 4217 code, for example `EUR`. Without one, the number alone is formatted.
  * @param locale A BCP 47 locale; the user's when left out.
- * @returns For example `€10.00`.
+ * @returns For example `€10.50`.
  */
-export function formatMoney(minorUnits: number, currency: string, locale?: string): string {
-  const format = new Intl.NumberFormat(locale, { style: "currency", currency });
-  const digits = format.resolvedOptions().maximumFractionDigits ?? 2;
-  return format.format(minorUnits / 10 ** digits);
+export function formatMoney(amount: number, currency: string | undefined, locale?: string): string {
+  const units = amount / 100;
+  if (!currency) return new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(units);
+  return new Intl.NumberFormat(locale, { style: "currency", currency }).format(units);
 }
 
 /**

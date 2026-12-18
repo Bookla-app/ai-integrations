@@ -108,6 +108,16 @@ test("a skill in the manifest without SKILL.md is an error", async () => {
   assert.ok(errors.some((e) => /SKILL\.md is missing/.test(e)));
 });
 
+test("a skill folder the manifest does not list is an error", async () => {
+  const root = await fixture();
+  await mkdir(path.join(root, "skills/bookla-extra"), { recursive: true });
+  await writeFile(path.join(root, "skills/bookla-extra/SKILL.md"), "---\nname: bookla-extra\ndescription: x\n---\n");
+  const { errors } = await buildSkills({ root, check: true });
+  assert.ok(errors.some((e) => e.startsWith("skills/bookla-extra/ is not in skills.manifest.json")), errors.join("\n"));
+  const plain = await fixture();
+  assert.deepEqual((await buildSkills({ root: plain, check: false })).errors, []);
+});
+
 test("the client's version must match the manifest", async () => {
   const root = await fixture();
   const manifestPath = path.join(root, "skills.manifest.json");

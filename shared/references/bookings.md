@@ -80,26 +80,26 @@ The booking (`200`):
 }
 ```
 
-What happens next depends on the service's `bookingPolicy`:
+What happens next: decide by the answer's `status` and whether it has a `paymentURL`, **not** by the service's `bookingPolicy` (a free prepayment booking needs no payment, for example):
 
-| Policy | `status` | The site |
-|---|---|---|
-| `instant` | `confirmed` | Shows the confirmation. |
-| `confirmation` | `pending` | Says the business will confirm, and that an email will follow. |
-| `prepayment` | `pending`, with `paymentURL` | Sends the customer to `paymentURL` straight away: see `payment-return.md`. |
-| `deposit` | `pending`, with `paymentURL` | The same; the payment is a deposit. |
+| The answer has | The site |
+|---|---|
+| a `paymentURL` (`status` is `pending`) | Sends the customer to `paymentURL` straight away: see `payment-return.md`. |
+| `status: "confirmed"`, no `paymentURL` | Shows the confirmation. This is `instant` services, and `prepayment` bookings whose final price is 0 (a code covered it all). |
+| `status: "pending"`, no `paymentURL` | Says the business will confirm, and that an email will follow. This is `confirmation` services, and also `deposit` services: online booking takes no deposit payment, so the business settles it with the customer. |
 
 - A `pending` booking with a `paymentURL` is **not** confirmed. It becomes `confirmed` when the payment succeeds.
 - `paymentExpiresAt` (prepayment only) is when an unpaid booking is released (status `failed`) and its time is freed. It is 15 minutes after booking by default, never after the booking's start, and at least 10 minutes. It can move later while a payment is under review, so do not cache it. Show "complete your payment within 15 minutes", not a precise countdown.
-- `price` is the final amount in minor units, after codes and including add-ons. For `ticket` bookings, `tickets` has `{ spots, price, comparedPrice }` per ticket.
+- `price` is the final amount in hundredths of the currency unit, after codes and including add-ons. For `ticket` bookings, `tickets` has `{ spots, price, comparedPrice }` per ticket.
 - `accessToken` is the booking's manage-link token (`guest-manage-booking.md`). Treat it like a password.
 
 ### Errors
 
 | Status | `code` | What the site does |
 |---|---|---|
-| `400` | `client_data_is_required` | A guest booking without `client`, or a bad email. Ask for the details. |
-| `400` | (plugin codes) | The `code` or the add-ons were refused. Show the message next to the field. |
+| `400` | `client_data_is_required` | A guest booking without `client`. Ask for the details. |
+| `500` | `email_required` | `client` has no email. The API does not check the email's format, so the site must: a typo goes through, and the customer never gets the confirmation or the manage link. |
+| `500` | `unable_process_data_from_plugin` | The add-ons were refused (`addons.md`). Validate add-ons before booking. |
 | `401` | | The access token was refused and the refresh failed. Sign the customer out, and keep what they chose. |
 | `403` | `access_denied` | The key may not book this service. Show "booking is unavailable". |
 | `409` | `no_times_available` | The time was just taken. Fetch the times again and ask the customer to choose another. |
@@ -131,15 +131,14 @@ Use it for a cart of several slots. When `paymentURL` is present, send the custo
 These routes need the customer's access token (`client-login.md`) and only ever show that customer's own bookings.
 
 - **List**: `GET /client/bookings?limit=20&offset=0` answers `{ total, limit, offset, bookings: [...] }`. Split into upcoming and past by `startTime`, and show the status of each.
-- **One**: `GET /client/bookings/{bookingID}`. `404` when it is not theirs.
+- **One**: `GET /client/bookings/{bookingID}`. Any failure, a booking that is not theirs included, answers `500`: show "Couldn't load this booking".
 - **Cancel**: `POST /client/bookings/{bookingID}/cancel` with `{}` or `{ "metaData": { "cancellationReason": "..." } }`. It answers with the booking, now `cancelled`. `409 booking_already_cancelled` when it already was.
-  - A confirmed `prepayment` or `deposit` booking is refunded automatically by the business's cancellation rules (for example 100% more than 24 hours ahead, 50% after). Refunds can be followed with `bookla.account.refunds()` (`client-area.md`).
+  - A paid `prepayment` booking is refunded automatically by the business's cancellation rules (for example 100% more than 24 hours ahead, 50% after), when the business uses the Booking Rules plugin; without it, nothing is refunded. Refunds can be followed with `bookla.account.refunds()` (`client-area.md`). If the refund fails, the cancellation fails with `500` and the booking stays as it was.
   - There is no undo. Ask for confirmation first.
 - **Reschedule**: `PATCH /client/bookings/{bookingID}/reschedule` with `{ "startTime": "..." }`. The resource, length and price stay the same.
-  - Offer only times from the times route for the booking's own service, resource and length.
-  - `403`: the business's rules do not allow a change now (for example less than 24 hours ahead), or it does not offer rescheduling. Say so, and offer to cancel instead.
-  - `409 no_times_available`: the time was taken. Fetch the times again.
-  - A booking that is part of a repeating series also needs `recurringUpdateStrategy`: `single` (this one) or `upcoming` (this one and the ones after it).
+  - **The server does not check that the new time is free.** Fetch the times for the booking's own service, resource and length right before sending, offer only those, and send the chosen `startTime` unchanged. Do not count on a `409` to catch a taken time.
+  - `403`: the business's rules do not allow a change now (for example less than 24 hours ahead). Rescheduling needs the business's Booking Rules plugin: without it, every reschedule answers `403`. Say so, and offer to cancel instead.
+  - A booking that is part of a repeating series also needs `recurringUpdateStrategy`: `single` (this one) or `upcoming` (this one and the ones after it). The booking does not say whether it is part of a series; a move without the strategy fails with `500 recurring_update_strategy_required`, so then ask which and send it again.
 
 ## Statuses
 
