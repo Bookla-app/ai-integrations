@@ -3,20 +3,11 @@
 import config from "./config.js";
 import { BooklaError, createBooklaClient, formatInZone, formatMoney } from "./bookla-client.js";
 import { cancelConfirmText } from "./cancel-text.js";
+import { STATUS_TEXT } from "./status-text.js";
 
 const bookla = createBooklaClient(config);
 const $ = (id) => document.getElementById(id);
 const token = decodeURIComponent(location.hash.slice(1));
-
-const STATUS_TEXT = {
-  pending: "Awaiting confirmation",
-  confirmed: "Confirmed",
-  cancelled: "Cancelled",
-  finished: "Completed",
-  rejected: "Declined",
-  no_show: "Missed",
-  failed: "Payment not completed",
-};
 
 function fail(text) {
   $("loading").hidden = true;

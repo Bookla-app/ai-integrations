@@ -5,13 +5,19 @@ const env = smokeEnv();
 
 // The site under test: the hand-written page by default, SMOKE_SITE_DIR for a generated static
 // site, or SMOKE_SITE_URL for a site started elsewhere (for example a Next.js dev server).
+// Offline, the fake API runs too, and the spec sends a site's calls to eu/us.bookla.com there.
 const servers = [];
 if (!env.live) {
   servers.push({
     command: "node fake-api.mjs",
     url: `http://127.0.0.1:${env.fakePort}/health`,
     reuseExistingServer: false,
-    env: { ...process.env, SMOKE_FAKE_API_PORT: String(env.fakePort) },
+    env: {
+      ...process.env,
+      SMOKE_FAKE_API_PORT: String(env.fakePort),
+      // Where the fake checkout sends the customer back: the site's return page.
+      SMOKE_FAKE_RETURN_URL: process.env.SMOKE_FAKE_RETURN_URL || new URL("success.html", env.siteUrl).toString(),
+    },
   });
 }
 if (env.servesSite) {

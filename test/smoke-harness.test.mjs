@@ -6,7 +6,7 @@ import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import { FAKE_API_KEY, FAKE_COMPANY_ID, startFakeApi } from "../evals/smoke/fake-api.mjs";
+import { FAKE_API_KEY, FAKE_CODE, FAKE_COMPANY_ID, FAKE_SERVICES, startFakeApi } from "../evals/smoke/fake-api.mjs";
 import { bookAndCancel } from "../evals/smoke/live-client.mjs";
 import { BUILT_IN_SITE, createSiteServer } from "../evals/smoke/serve.mjs";
 import { smokeEnv, smokeService } from "../evals/smoke/smoke-env.mjs";
@@ -60,7 +60,7 @@ test("the live client script lists, books and cancels through the client", async
     log: (line) => lines.push(line),
   });
   assert.equal(result.status, "cancelled");
-  assert.match(lines.join("\n"), /services: 1[\s\S]*booked [\s\S]*cancelled/);
+  assert.match(lines.join("\n"), /services: 6[\s\S]*booked [\s\S]*cancelled/);
   const guestCalls = api.requests.filter((r) => r.path.includes("/bookings/access/"));
   assert.ok(guestCalls.length >= 3);
   assert.ok(guestCalls.every((r) => !r.key && !r.bearer), "guest routes must carry no credential");
@@ -115,11 +115,18 @@ test("smokeEnv books on the fake API unless the demo key is set", () => {
   assert.throws(() => smokeEnv({ BOOKLA_DEMO_REGION: "eu-west" }), /must be "eu" or "us"/);
 });
 
-test("smokeEnv refuses a generated site without the demo company: it would not call the fake", () => {
-  assert.throws(() => smokeEnv({ SMOKE_SITE_DIR: "/tmp/site" }), /need the demo company/);
-  assert.throws(() => smokeEnv({ SMOKE_SITE_URL: "http://localhost:3000/" }), /need the demo company/);
+test("smokeEnv: a generated site also runs offline, and the case settings are read", () => {
+  // Offline, the spec sends a generated site's calls to eu/us.bookla.com to the fake API.
+  const offline = smokeEnv({ SMOKE_SITE_DIR: "/tmp/site" });
+  assert.deepEqual([offline.live, offline.generated, offline.servesSite], [false, true, true]);
+  assert.equal(smokeEnv({ SMOKE_SITE_URL: "http://localhost:3000/" }).servesSite, false);
   const live = smokeEnv({ BOOKLA_DEMO_API_KEY: "k", BOOKLA_DEMO_COMPANY_ID: "c", SMOKE_SITE_URL: "http://localhost:3000/" });
-  assert.equal(live.servesSite, false);
+  assert.deepEqual([live.live, live.generated, live.servesSite], [true, true, false]);
+  const plain = smokeEnv({});
+  assert.deepEqual([plain.generated, plain.expectPayment, plain.code], [false, false, undefined]);
+  assert.equal(plain.badCode, "NO-SUCH-CODE-4821");
+  const kase = smokeEnv({ SMOKE_EXPECT_PAYMENT: "1", SMOKE_CODE: "SUMMER20", SMOKE_BAD_CODE: "NOPE" });
+  assert.deepEqual([kase.expectPayment, kase.code, kase.badCode], [true, "SUMMER20", "NOPE"]);
 });
 
 test("smokeService: the configured service, else the first fixed service with the instant policy", () => {
@@ -243,7 +250,7 @@ test("the site server: the site's own config.js and client win; the built-in sit
 
 test("the manage page's cancel question: refund rounded down, only for paid prepayment bookings", () => {
   const money = (amount, currency) => formatMoney(amount, currency, "en-US");
-  const paid = { bookingPolicy: "prepayment", price: 4999, currency: "EUR", cancellationAllowed: true, cancellationRefundPercentage: 50 };
+  const paid = { status: "confirmed", bookingPolicy: "prepayment", price: 4999, currency: "EUR", cancellationAllowed: true, cancellationRefundPercentage: 50 };
   // Bookla refunds int(price) * percent / 100: 4999 at 50% is 2499, not 2500.
   assert.equal(cancelConfirmText(paid, money), "Cancel this booking? You'll get €24.99 back (50%).");
   assert.equal(cancelConfirmText({ ...paid, cancellationRefundPercentage: 100 }, money), "Cancel this booking? You'll get €49.99 back (100%).");
@@ -255,6 +262,138 @@ test("the manage page's cancel question: refund rounded down, only for paid prep
     assert.equal(cancelConfirmText({ ...paid, bookingPolicy }, money), "Cancel this booking? This can't be undone.");
   }
   assert.equal(cancelConfirmText({ ...paid, price: 0 }, money), "Cancel this booking? This can't be undone.");
+  // A prepayment booking still waiting for its payment has not been paid: no refund talk.
+  assert.equal(cancelConfirmText({ ...paid, status: "pending", cancellationAllowed: false }, money), "Cancel this booking? This can't be undone.");
   // A service without a currency: the amount is shown without a symbol.
   assert.equal(cancelConfirmText({ ...paid, currency: undefined }, money), "Cancel this booking? You'll get 24.99 back (50%).");
+});
+
+// The fake's services of every type, so the smoke test's per-type checks are proven offline.
+const post = (fake, path, body) =>
+  fetch(`${fake.url}${path}`, { method: "POST", headers: json, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() }));
+const timesOf = (fake, service, body) =>
+  post(fake, `/client/companies/${FAKE_COMPANY_ID}/services/${service.id}/times`, { from: "2000-01-01T00:00:00Z", to: "2100-01-01T00:00:00Z", ...body });
+const book = (fake, service, body) =>
+  post(fake, "/client/bookings", { companyID: FAKE_COMPANY_ID, serviceID: service.id, resourceID: "00000000-0000-4000-8000-000000000020", client: { email: "smoke-test@example.com" }, ...body });
+const firstSlot = (answer) => Object.values(answer.body.times)[0][0];
+
+test("the fake lists one service of each type, and the fixed instant one first", async () => {
+  const list = await fetch(services(), { headers: json }).then((r) => r.json());
+  assert.deepEqual(list.map((s) => s.type), ["fixed", "fixed", "flexible", "group", "ticket", "days"]);
+  assert.equal(smokeService(list)?.id, FAKE_SERVICES.fixed.id);
+  assert.equal(list.find((s) => s.id === FAKE_SERVICES.prepayment.id).settings.bookingPolicy, "prepayment");
+});
+
+test("flexible: each length has its price, an unpriced one answers 409, and the booking keeps the length", async () => {
+  const fake = await startFakeApi();
+  try {
+    const s = FAKE_SERVICES.flexible;
+    assert.equal((await timesOf(fake, s, {})).status, 400);
+    assert.equal((await timesOf(fake, s, { duration: "PT3H" })).body.code, "flexible_unhandled_duration");
+    const slot = firstSlot(await timesOf(fake, s, { duration: "PT2H" }));
+    assert.deepEqual([slot.duration, slot.price.amount], ["PT2H", 5000]);
+    const booked = await book(fake, s, { startTime: slot.startTime, spots: 1, duration: "PT2H" });
+    assert.deepEqual([booked.status, booked.body.duration, booked.body.price], [200, "PT2H", 5000]);
+  } finally {
+    await fake.close();
+  }
+});
+
+test("group: the price is per place, places left fall after a booking, and more than left is refused", async () => {
+  const fake = await startFakeApi();
+  try {
+    const s = FAKE_SERVICES.group;
+    const slot = firstSlot(await timesOf(fake, s, { spots: 2 }));
+    assert.deepEqual([slot.price.amount, slot.spotsAvailable, slot.totalSpots], [3000, 5, 5]);
+    assert.equal((await book(fake, s, { startTime: slot.startTime, spots: 2 })).body.spots, 2);
+    const after = (await timesOf(fake, s, { spots: 1 })).body.times["00000000-0000-4000-8000-000000000020"].find((x) => x.startTime === slot.startTime);
+    assert.equal(after.spotsAvailable, 3);
+    assert.equal((await book(fake, s, { startTime: slot.startTime, spots: 4 })).status, 409);
+  } finally {
+    await fake.close();
+  }
+});
+
+test("ticket: the price is the tickets' sum, and spots must be their total", async () => {
+  const fake = await startFakeApi();
+  try {
+    const s = FAKE_SERVICES.ticket;
+    const tickets = { "00000000-0000-4000-8000-000000000031": 2, "00000000-0000-4000-8000-000000000032": 1 };
+    assert.equal((await timesOf(fake, s, {})).body.code, "tickets_required");
+    const slot = firstSlot(await timesOf(fake, s, { tickets }));
+    assert.equal(slot.price.amount, 5000);
+    assert.equal(slot.ticketPrices["00000000-0000-4000-8000-000000000031"].amount, 2000);
+    assert.equal((await book(fake, s, { startTime: slot.startTime, tickets, spots: 2 })).status, 400);
+    const booked = await book(fake, s, { startTime: slot.startTime, tickets, spots: 3 });
+    assert.deepEqual([booked.status, booked.body.spots, booked.body.price], [200, 3, 5000]);
+  } finally {
+    await fake.close();
+  }
+});
+
+test("days: a stay answers only for whole days from a local midnight, overlaps are not free, check-in and check-out are applied", async () => {
+  const fake = await startFakeApi();
+  try {
+    const s = FAKE_SERVICES.days;
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Riga" }).format(Date.now() + 2 * 86400_000);
+    const { dayRangeInZone } = await import("../shared/assets/bookla-client.js");
+    const { from, to } = dayRangeInZone(day, "Europe/Riga");
+    const twoNights = new Date(Date.parse(from) + 2 * 86400_000).toISOString().replace(".000Z", "Z");
+    // A one-day window from dayRangeInZone ends at 23:59:59: not whole days, so not a stay.
+    assert.equal((await timesOf(fake, s, { from, to })).status, 404);
+    const stay = firstSlot(await timesOf(fake, s, { from, to: twoNights }));
+    assert.deepEqual([stay.startTime, stay.duration, stay.price.amount], [from, "P2D", 16000]);
+    const booked = await book(fake, s, { startTime: stay.startTime, spots: 1, duration: "P2D" });
+    assert.equal(booked.status, 200);
+    assert.equal(Date.parse(booked.body.startTime) - Date.parse(from), 15 * 3600_000);
+    assert.equal(Date.parse(booked.body.endTime) - Date.parse(from), 2 * 86400_000 + 11 * 3600_000);
+    const nextDay = new Date(Date.parse(from) + 86400_000).toISOString().replace(".000Z", "Z");
+    const overlap = await timesOf(fake, s, { from: nextDay, to: new Date(Date.parse(nextDay) + 86400_000).toISOString().replace(".000Z", "Z") });
+    assert.equal(overlap.status, 404);
+  } finally {
+    await fake.close();
+  }
+});
+
+test("codes: the fake code applies, an unknown one is canApply false, and a booking ignores a code that does not apply", async () => {
+  const fake = await startFakeApi();
+  try {
+    const s = FAKE_SERVICES.fixed;
+    const slot = firstSlot(await timesOf(fake, s, {}));
+    const request = { companyID: FAKE_COMPANY_ID, serviceID: s.id, resourceID: "00000000-0000-4000-8000-000000000020", startTime: slot.startTime, spots: 1 };
+    const good = await post(fake, `/client/codes/${FAKE_CODE}/validate`, request);
+    assert.deepEqual([good.status, good.body.canApply, good.body.price], [200, true, 3600]);
+    const unknown = await post(fake, "/client/codes/smoke10/validate", request);
+    assert.deepEqual([unknown.status, unknown.body.canApply], [200, false]);
+    const ignored = await book(fake, s, { startTime: slot.startTime, spots: 1, code: "NOPE" });
+    assert.equal(ignored.body.price, 4000);
+    const other = (await timesOf(fake, s, {})).body.times["00000000-0000-4000-8000-000000000020"][0];
+    assert.equal((await book(fake, s, { startTime: other.startTime, spots: 1, code: FAKE_CODE })).body.price, 3600);
+  } finally {
+    await fake.close();
+  }
+});
+
+test("prepayment: pending with a paymentURL; the fake checkout confirms after a moment and sends the customer back", async () => {
+  const fake = await startFakeApi({ returnUrl: "http://127.0.0.1:1/success.html" });
+  try {
+    const s = FAKE_SERVICES.prepayment;
+    const slot = firstSlot(await timesOf(fake, s, {}));
+    const booked = (await book(fake, s, { startTime: slot.startTime, spots: 1 })).body;
+    assert.equal(booked.status, "pending");
+    assert.match(booked.paymentURL, /\/__fake\/pay\//);
+    const page = await fetch(booked.paymentURL).then((r) => r.text());
+    assert.match(page, /data-testid="fake-pay"/);
+    const paid = await fetch(`${booked.paymentURL}/paid`, { redirect: "manual" });
+    assert.equal(paid.status, 302);
+    assert.equal(paid.headers.get("location"), "http://127.0.0.1:1/success.html?result=success");
+    const guest = `${fake.url}/public/companies/${FAKE_COMPANY_ID}/bookings/access/${encodeURIComponent(booked.accessToken)}`;
+    assert.equal((await fetch(guest).then((r) => r.json())).status, "pending");
+    await new Promise((resolve) => setTimeout(resolve, 2600));
+    assert.equal((await fetch(guest).then((r) => r.json())).status, "confirmed");
+    const left = await fetch(`${booked.paymentURL}/cancel`, { redirect: "manual" });
+    assert.match(left.headers.get("location"), /result=cancelled/);
+  } finally {
+    await fake.close();
+  }
 });

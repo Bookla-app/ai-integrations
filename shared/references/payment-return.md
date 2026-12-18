@@ -12,7 +12,7 @@ GET /api/v1/public/companies/{companyID}/payments/verify-signature
 
 ## Before the redirect
 
-1. Keep what the return page will need in `sessionStorage`: the booking's `id`, its `accessToken` (for a guest), and `paymentExpiresAt`. Not in the URL, and not in `localStorage`.
+1. Keep what the return pages will need in `sessionStorage`: the booking's `id`, its `accessToken` (for a guest) and the `paymentURL` (for "Try again"). Not in the URL, and not in `localStorage`. Read `paymentExpiresAt` from the booking the return page fetches: it can move while a payment is under review (`bookings.md`).
 2. Send the browser to `paymentURL` in the same tab: `window.location.assign(paymentURL)`. Not a pop-up, not an iframe: payment pages refuse to run in frames, and pop-ups get blocked.
 3. Tell the customer before they go: "You'll be taken to a secure payment page. Complete the payment within 15 minutes to keep your booking."
 
@@ -26,7 +26,7 @@ The business sets three return addresses in its Bookla payment settings: success
 | `/booking/failed` | Declined or failed | "The payment didn't go through", with "Try again" |
 | `/booking/cancelled` | The customer left the payment page | "Payment cancelled. Your booking is not complete", with "Try again" |
 
-Tell the user (the developer or the business) which addresses the site uses, so they can be entered in the Bookla payment settings. Until then, the provider sends customers to whatever is set there.
+In a single-page app, the host must serve the app for these paths. Tell the user (the developer or the business) which addresses the site uses, so they can be entered in the Bookla payment settings. Until then, the provider sends customers to whatever is set there.
 
 ## On the success page
 
@@ -39,20 +39,21 @@ Right after payment the booking can still be `pending` for a few seconds, until 
 
 | Status | Show |
 |---|---|
-| `confirmed` | The confirmation, with the date and time in the company's time zone, and the manage link. |
+| `confirmed` | The confirmation, with the date and time in the company's time zone, and the manage link. Build the link from the `accessToken` you stored: the booking read is not guaranteed to carry it. |
 | `pending`, after 30 seconds | "We're processing your payment. You'll get a confirmation email shortly." Do not say it failed. |
 | `failed` | "Your booking time was released before the payment arrived." If it was paid anyway, it is either confirmed later (the time was still free) or refunded automatically: say "If you were charged, you'll be refunded." |
 
-Then remove the stored data from `sessionStorage`.
+Once the status is final (`confirmed` or `failed`), remove the stored data from `sessionStorage`. While it is still `pending`, keep it, so a reload checks again.
 
 For a membership bought while signed in, check `bookla.memberships.myPurchase(id)` the same way (`active` means paid). For a gift card bought while signed in, `bookla.giftCards.myPurchase(id)` answers `404` until the payment is confirmed (and for good if it failed): treat a `404` as "not confirmed yet", check a few times over 30 seconds, then say "Your payment is being processed. The gift card appears in your account once it's paid." For a guest purchase there is no route to read it back: show "Thank you! You'll get an email with the details" and rely on the signed return link (below) for the amount.
 
 ## Failed or cancelled payment
 
-The booking stays `pending` until its `paymentExpiresAt`, then becomes `failed` and its time is freed.
+The booking stays `pending` until its `paymentExpiresAt`, then becomes `failed` and its time is freed. The failed and cancelled pages fetch the booking as the success page does, because the payment may have gone through after all:
 
-- Before `paymentExpiresAt`, the same `paymentURL` usually still works: offer "Try again" with it.
-- After that, offer to book again from the start. Booking the same time again before the old booking is released answers `409`.
+- `confirmed`: show the confirmation.
+- `pending`, before its `paymentExpiresAt`: the same `paymentURL` usually still works. Offer "Try again" with the stored one.
+- `failed`, or past `paymentExpiresAt`: offer to book again from the start. Booking the same time again before the old booking is released answers `409`.
 
 ## Signed return links
 

@@ -3,6 +3,8 @@
 **Skill:** `<skill>`
 **Starting project:** empty folder | plain HTML (`index.html` with a heading and a paragraph) | Next.js (`npx create-next-app@<version> --ts --app --no-src-dir`) | other: say how to make it
 
+**Smoke settings:** `BOOKLA_DEMO_SERVICE_ID=<the service's ID>`, plus `SMOKE_EXPECT_PAYMENT=1` or `SMOKE_CODE=<code>` when the case needs them (`../README.md`)
+
 ## Prompt
 
 ```text

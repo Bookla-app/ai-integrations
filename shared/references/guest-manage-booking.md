@@ -23,8 +23,8 @@ These routes take **no credential**: no key, no token. The copy-in client sends 
 ## The token
 
 - It comes in the booking's answer (`accessToken`, see `bookings.md`). Put the manage link on the confirmation page right after booking. Bookla's confirmation emails also carry a manage link.
-- The manage page's address holds both values, for example `/company/{companyID}/bookings/{accessToken}` (the shape Bookla's own manage links use). Read them from the path.
-- It never expires and cannot be revoked. Treat it like a password: keep it in the URL path or in memory, never in analytics, error reports, logs or `localStorage`. Add `<meta name="referrer" content="no-referrer">` to the manage page so outgoing links do not leak it.
+- The manage page needs the company ID and the token. The token goes in the address's fragment (`manage.html#<token>`, `/booking/manage#<token>`): a fragment never reaches a server or its logs. The company ID comes from the site's config, or from the fragment too when one page serves several companies. (Bookla's own manage links put both in the path: `/company/{companyID}/bookings/{accessToken}`.)
+- It never expires and cannot be revoked. Treat it like a password: keep it in the page's address or in memory, never in analytics, error reports, logs or `localStorage`. Add `<meta name="referrer" content="no-referrer">` to the manage page so outgoing links do not leak it.
 - One token opens one booking. There is no way to look a booking up by email or ID.
 
 ## The booking
@@ -71,8 +71,8 @@ These routes take **no credential**: no key, no token. The copy-in client sends 
 - The flags come from the business's **Booking Rules** plugin and are worked out only for future `confirmed` bookings. For anything else, and for every booking of a business without that plugin, both are `false`.
 - `reschedulingAllowed` is a real gate: without it the reschedule call answers `403`. A business without the Booking Rules plugin offers no rescheduling to guests.
 - `cancellationAllowed` is **not** a permission. The cancel call works for any future booking that is `confirmed` or `pending`, plugin or not; the rules only decide how much money comes back. So do not hide Cancel because the flag is `false`.
-- The refund: when `cancellationAllowed` is `true`, `cancellationRefundPercentage` (0 to 100) applies; when it is `false`, nothing is refunded. Mention money only when the booking was paid online: a `prepayment` booking with a price above 0. Under `instant`, `confirmation` or `deposit` nothing was paid online, even if the percentage is 100.
-- Show the refund as an amount in the confirm dialog: "Cancel this booking? You'll get €20.00 back (50%)", with `price × percentage / 100` rounded down to a whole hundredth, as Bookla refunds it (4999 at 50% is 2499, €24.99). At 0 (or no rules), say "You won't get a refund".
+- The refund: when `cancellationAllowed` is `true`, `cancellationRefundPercentage` (0 to 100) applies; when it is `false`, nothing is refunded. Mention money only when the booking was paid online: a `confirmed` `prepayment` booking with a price above 0. Under `instant`, `confirmation` or `deposit` nothing was paid online, even if the percentage is 100, and a `pending` `prepayment` booking has not been paid yet.
+- Show the refund as an amount in the confirm dialog (the one sum a page makes, from the API's price and percentage): "Cancel this booking? You'll get €20.00 back (50%)", with `price × percentage / 100` rounded down to a whole hundredth, as Bookla refunds it (4999 at 50% is 2499, €24.99). At 0 (or no rules), say "You won't get a refund".
 - The server checks again on submit. The flags can go stale while the page is open (a booking crosses the "24 hours before" line).
 
 ## Reschedule

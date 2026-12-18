@@ -1,4 +1,18 @@
 {
   "version": "0.1.0",
-  "skills": {}
+  "skills": {
+    "bookla-booking-flow": {
+      "references": [
+        "api-basics.md",
+        "services-and-availability.md",
+        "bookings.md",
+        "payment-return.md",
+        "guest-manage-booking.md",
+        "codes.md",
+        "addons.md",
+        "ux-rules.md"
+      ],
+      "assets": ["bookla-client.ts", "bookla-client.js"]
+    }
+  }
 }

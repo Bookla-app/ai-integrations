@@ -71,7 +71,7 @@ The type decides the booking UI and what the times request needs.
 | `ticket` | A start time and how many of each ticket | `tickets`: ticket ID to quantity | `tickets`, and `spots` = the total of tickets |
 | `days` | Check-in and check-out dates | Times: the whole stay as the window (see below). Dates: nothing extra | `duration` in days, for example `P3D` for three nights, and `spots: 1` |
 
-- **flexible**: offer lengths in steps of `settings.timeInterval` (or the steps the merchant names). A length the merchant's prices do not cover gets `409` ("Flexible service with unhandled duration"): drop that option.
+- **flexible**: offer the lengths the business sells, in steps of `settings.timeInterval`. Its price rules set them (`minDuration` to `maxDuration`), and a website key cannot read price rules: read them once with the Bookla merchant connector (`list_price_rules`), or ask the user, and write the lengths into the site. Do not try lengths one by one on every visit. A length the prices do not cover gets `409 flexible_unhandled_duration`: drop that option.
 - **days**: the times and dates requests ignore `duration`. To check a stay, ask times with `from` = the start of the check-in day in the company's time zone (`dayRangeInZone(checkIn, timeZone).from`) and `to` = `from` plus nights × 24 hours. That is the window the booking checks (`P3D` is 72 hours); the check-out day's start is an hour off across a daylight-saving change. The answer has at most one slot per resource: the whole stay, with its `price`. No slot (or `404`) means the stay is not free. Book with that slot's `startTime` and `duration` `P<nights>D`. The merchant's check-in and check-out times are applied when the booking is made: show the booking's `startTime` and `endTime` as the check-in and check-out. Before booking, show the chosen days and nights, not clock times.
 - **days** calendar: the dates route lists single free days, not stays, and counts them in UTC, not in the company's time zone. It also lists past days and today, but a stay can only start after now, so today is never bookable. So for `days`: enable the days from tomorrow on (in the company's zone), mark the days the dates answer lists as free, and let the stay's times check decide. A day missing from the dates answer can still start a free stay, especially for businesses far east or west of UTC.
 - **group** and **ticket**: the answer has places left (`spotsAvailable`), so the site can show "4 of 10 left".
@@ -125,6 +125,7 @@ Answer:
 - Slots in each list are sorted by `startTime`. Resources with no free time are left out. `"times": {}` is a normal answer meaning "nothing free"; some windows answer `404` ("No available times found") instead. Treat both as "no free times".
 - Past times are left out.
 - `409 no_price_rule_found`: the merchant has no price for this choice. Show "not available" and tell the user (the merchant may need to add a price).
+- `409 flexible_unhandled_duration`: the `flexible` length asked for is outside the lengths the prices cover. Drop that length.
 - Keep `startTime` exactly as returned. Book with that string; do not rebuild it from a formatted time.
 
 ## Free dates

@@ -8,8 +8,8 @@
   </head>
   <body>
     <!--
-      A hand-written minimal booking page for the smoke test. It is not a skill's output:
-      it proves the harness and the copy-in client before any skill exists.
+      A hand-written booking page for the smoke test. It is not a skill's output: it proves the
+      harness and the copy-in client on every service type, a code and a payment, offline.
       The data-testid attributes are the contract the smoke test drives (evals/README.md).
     -->
     <main>
@@ -21,6 +21,11 @@
         <h2 id="h-service" tabindex="-1">1. Choose a service</h2>
         <p id="services-loading">Loading services…</p>
         <div id="services" class="choices"></div>
+      </section>
+
+      <section id="step-choices" aria-labelledby="h-choices" hidden>
+        <h2 id="h-choices" tabindex="-1">Your choice</h2>
+        <div id="choices" class="choices"></div>
       </section>
 
       <section id="step-date" aria-labelledby="h-date" hidden>
@@ -44,6 +49,13 @@
           <input id="first-name" name="firstName" autocomplete="given-name" maxlength="50" />
           <label for="last-name">Last name</label>
           <input id="last-name" name="lastName" autocomplete="family-name" maxlength="50" />
+          <label for="code">Promo code, gift card or membership code</label>
+          <span class="code-row">
+            <input id="code" data-testid="code" autocomplete="off" />
+            <button type="button" id="code-apply" data-testid="code-apply">Apply</button>
+          </span>
+          <p id="code-error" data-testid="code-error" hidden>This code can't be used for this booking.</p>
+          <p id="price-line">Price: <s id="price-before"></s> <strong id="price" data-testid="price"></strong></p>
           <button type="submit" data-testid="book">Book</button>
         </form>
       </section>
@@ -52,6 +64,7 @@
         <h2 id="h-done" tabindex="-1">Booking received</h2>
         <p>Status: <strong data-testid="status" id="status"></strong></p>
         <p id="when"></p>
+        <p id="paid"></p>
         <p><a id="manage-link" data-testid="manage-link" href="#">Manage or cancel this booking</a></p>
       </section>
     </main>

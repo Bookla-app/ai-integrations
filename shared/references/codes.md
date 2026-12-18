@@ -27,7 +27,7 @@ POST /api/v1/companies/{companyID}/plugins/promocodes/client/validate
 3. If it applies, the site shows the new price and keeps the code.
 4. The site sends the same `code` in the booking request (`bookings.md`). The price, the payment amount and the `paymentURL` take the code into account.
 
-**A code that does not apply is ignored by the booking, without an error**: the booking is made at the full price. So always check the code first, send only a code that applies, and after booking show the `price` the booking returns: it is the truth about what the customer pays.
+**A code that does not apply is ignored by the booking, without an error**: the booking is made at the full price. So always check the code first, send only a code that applies, and after booking show the `price` the booking returns: it is the truth about what the customer pays. When the customer books with a code typed but never checked, check it first, or ask them to apply or clear it.
 
 ## Check a code against a booking
 

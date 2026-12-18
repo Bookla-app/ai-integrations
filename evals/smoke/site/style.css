@@ -54,3 +54,11 @@ input {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+.code-row {
+  display: flex;
+  gap: 0.5rem;
+}
+label input[type="number"] {
+  width: 5rem;
+  margin-left: 0.25rem;
+}

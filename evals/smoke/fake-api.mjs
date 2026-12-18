@@ -1,18 +1,23 @@
 #!/usr/bin/env node
 // A stand-in for the Bookla client API, for running the smoke test without the demo company.
-// It serves one fixed service with a few free times, and the guest booking and manage routes.
+// It serves one service of each type, a prepayment service with a fake checkout page, a promo
+// code, and the guest booking and manage routes.
 //
 // It is STRICTER than the real API on purpose. The real API, sent both a key and a token, uses the
 // key and treats the request as a guest; sent a key on a /public guest route, it ignores the key.
 // The fake refuses both (400), so a site that sends a credential where the skills say not to
 // fails offline instead of working by accident. A wrong key is refused, as the real API does.
+// For a `days` service it answers a stay only for a window of whole days from the check-in day's
+// start in the company's zone, the window the skills prescribe.
 //
 // Like the real API without the business's Booking Rules plugin, it answers reschedulingAllowed
 // and cancellationAllowed false by default, and the guest cancel still works.
 //
 //   node fake-api.mjs        listens on SMOKE_FAKE_API_PORT (default 4174)
 //   SMOKE_FAKE_BOOKING_RULES=1   answer the flags as with the Booking Rules plugin on
-//   SMOKE_FAKE_POLICY=confirmation   the service needs the business's confirmation: bookings stay pending
+//   SMOKE_FAKE_POLICY=confirmation   the fixed service needs the business's confirmation: bookings stay pending
+//   SMOKE_FAKE_RETURN_URL        where the fake checkout sends the customer back, with ?result=success
+//                                or ?result=cancelled (default http://127.0.0.1:4173/success.html)
 //
 // GET /__fake/bookings lists the bookings it holds ({ id, startTime, status }, no tokens), so the
 // smoke test can check that it left nothing uncancelled.
@@ -23,13 +28,45 @@ import { fileURLToPath } from "node:url";
 
 export const FAKE_COMPANY_ID = "00000000-0000-4000-8000-000000000001";
 export const FAKE_API_KEY = "smoke-website-key";
-const SERVICE_ID = "00000000-0000-4000-8000-000000000010";
+/** The code the fake accepts: 10% off any booking. Codes are case-sensitive, as promo codes are. */
+export const FAKE_CODE = "SMOKE10";
 const RESOURCE_ID = "00000000-0000-4000-8000-000000000020";
 const TIME_ZONE = "Europe/Riga";
+const ADULT = "00000000-0000-4000-8000-000000000031";
+const CHILD = "00000000-0000-4000-8000-000000000032";
+const HOUR = 3600_000;
+const DAY = 24 * HOUR;
+
+/** The services, by smoke-test case. Prices are hundredths of a euro. */
+export const FAKE_SERVICES = {
+  fixed: { id: "00000000-0000-4000-8000-000000000010", name: "Smoke test massage", type: "fixed", duration: "PT1H", price: 4000 },
+  prepayment: { id: "00000000-0000-4000-8000-000000000011", name: "Smoke test paid massage", type: "fixed", duration: "PT1H", price: 4000, policy: "prepayment" },
+  flexible: { id: "00000000-0000-4000-8000-000000000012", name: "Smoke test kayak", type: "flexible", duration: "PT1H", prices: { PT1H: 3000, PT2H: 5000 } },
+  group: { id: "00000000-0000-4000-8000-000000000013", name: "Smoke test yoga class", type: "group", duration: "PT1H", price: 1500, places: 5 },
+  ticket: { id: "00000000-0000-4000-8000-000000000014", name: "Smoke test boat tour", type: "ticket", duration: "PT2H", ticketPrices: { [ADULT]: 2000, [CHILD]: 1000 }, places: 10 },
+  days: { id: "00000000-0000-4000-8000-000000000015", name: "Smoke test cabin", type: "days", duration: "P1D", price: 8000 },
+};
+
+const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+/** The UTC offset of the company's zone at a moment, in ms. */
+const offsetAt = (ms) => {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", { timeZone: TIME_ZONE, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" })
+      .formatToParts(new Date(ms))
+      .map((part) => [part.type, Number(part.value)]),
+  );
+  return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second) - Math.floor(ms / 1000) * 1000;
+};
+/** Whether a moment is midnight in the company's zone. */
+const isLocalMidnight = (ms) => (ms + offsetAt(ms)) % DAY === 0;
+/** Hours of a PT…H duration, or 0. */
+const hoursOf = (duration) => Number(/^PT(\d+)H$/.exec(duration ?? "")?.[1] ?? 0);
+/** Nights of a P…D duration, or 0. */
+const nightsOf = (duration) => Number(/^P(\d+)D$/.exec(duration ?? "")?.[1] ?? 0);
 
 /**
  * Starts the fake API.
- * @param {{ port?: number, apiKey?: string, companyId?: string, bookingRules?: boolean, policy?: "instant" | "confirmation" }} [options]
+ * @param {{ port?: number, apiKey?: string, companyId?: string, bookingRules?: boolean, policy?: "instant" | "confirmation", returnUrl?: string }} [options]
  * @returns {Promise<{ url: string, close: () => Promise<void>, requests: object[], bookings: Map<string, object> }>}
  */
 export function startFakeApi({
@@ -38,42 +75,78 @@ export function startFakeApi({
   companyId = FAKE_COMPANY_ID,
   bookingRules = false,
   policy = "instant",
+  returnUrl = "http://127.0.0.1:4173/success.html",
 } = {}) {
   const bookings = new Map(); // accessToken -> booking
   const requests = [];
+  const policyOf = (def) => def.policy ?? (def.id === FAKE_SERVICES.fixed.id ? policy : "instant");
 
-  const service = {
-    id: SERVICE_ID,
+  // The services as the client API lists them. The fixed service with the instant policy comes first.
+  const services = Object.values(FAKE_SERVICES).map((def) => ({
+    id: def.id,
     companyID: companyId,
-    name: "Smoke test massage",
-    type: "fixed",
+    name: def.name,
+    type: def.type,
     color: "#1E88E5",
     timeZone: TIME_ZONE,
-    settings: { currency: "EUR", bookingPolicy: policy, duration: "PT1H", timeInterval: "PT1H" },
+    settings: { currency: "EUR", bookingPolicy: policyOf(def), duration: def.duration, timeInterval: def.type === "days" ? "P1D" : "PT1H" },
     resources: [{ id: RESOURCE_ID, companyID: companyId, name: "Room 1", color: "#43A047" }],
-    tickets: [],
+    tickets: def.type === "ticket" ? [{ id: ADULT, name: "Adult" }, { id: CHILD, name: "Child" }] : [],
     metaData: {},
+  }));
+  const defById = (id) => Object.values(FAKE_SERVICES).find((d) => d.id === id);
+  const live = (def) => [...bookings.values()].filter((b) => b.serviceID === def.id && b.status !== "cancelled");
+  const bookedAt = (def, startTime) => live(def).filter((b) => b.startTime === startTime).reduce((n, b) => n + b.spots, 0);
+
+  /** What a request for this service books, { spots, price, duration, tickets? }, or an error [status, code]. */
+  const choice = (def, body) => {
+    if (def.type === "flexible") {
+      if (!body.duration) return [400, "duration_required"];
+      if (!(body.duration in def.prices)) return [409, "flexible_unhandled_duration"];
+      return { spots: 1, price: def.prices[body.duration], duration: body.duration };
+    }
+    if (def.type === "group") {
+      const spots = body.spots ?? 1;
+      return { spots, price: def.price * spots, duration: def.duration };
+    }
+    if (def.type === "ticket") {
+      const tickets = Object.fromEntries(Object.entries(body.tickets ?? {}).filter(([, q]) => q > 0));
+      if (!Object.keys(tickets).length) return [400, "tickets_required"];
+      if (Object.keys(tickets).some((id) => !(id in def.ticketPrices))) return [400, "invalid_ticket"];
+      const total = Object.values(tickets).reduce((a, b) => a + b, 0);
+      const price = Object.entries(tickets).reduce((sum, [id, q]) => sum + def.ticketPrices[id] * q, 0);
+      return { spots: total, price, duration: def.duration, tickets };
+    }
+    return { spots: 1, price: def.price, duration: def.duration };
   };
 
-  // Free times: 07:00 and 08:00 UTC on each of the next three days.
-  const slots = () => {
-    const out = [];
+  // Start times: 07:00 and 08:00 UTC on each of the next three days.
+  const starts = () => {
     const today = new Date();
+    const out = [];
     for (let day = 1; day <= 3; day++) {
-      for (const hour of [7, 8]) {
-        const start = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + day, hour));
-        const startTime = start.toISOString().replace(".000Z", "Z");
-        const taken = [...bookings.values()].some((b) => b.startTime === startTime && b.status !== "cancelled");
-        if (!taken) out.push(startTime);
-      }
+      for (const hour of [7, 8]) out.push(iso(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + day, hour)));
     }
     return out;
   };
-
-  const localDate = (iso) =>
-    new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(
-      new Date(iso),
-    );
+  /** Free slots of a service that is not `days`, for the places asked: [{ startTime, spotsAvailable, capacity }]. */
+  const freeSlots = (def, spots) =>
+    starts()
+      .map((startTime) => {
+        const capacity = def.places ?? 1;
+        return { startTime, spotsAvailable: capacity - bookedAt(def, startTime), capacity };
+      })
+      .filter((s) => s.spotsAvailable >= spots);
+  /** A `days` stay: free when the window is whole days from a future local midnight and no stay overlaps it. */
+  const stay = (def, from, to) => {
+    const start = Date.parse(from);
+    const nights = (Date.parse(to) - start) / DAY;
+    if (!Number.isInteger(nights) || nights < 1 || !isLocalMidnight(start) || start <= Date.now()) return undefined;
+    const end = start + nights * DAY;
+    const overlaps = live(def).some((b) => Date.parse(b.slotStart) < end && Date.parse(b.slotStart) + nightsOf(b.duration) * DAY > start);
+    return overlaps ? undefined : { startTime: iso(start), nights };
+  };
+  const localDate = (ms) => new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
@@ -85,7 +158,7 @@ export function startFakeApi({
       });
       res.end(body === undefined ? "" : JSON.stringify(body));
     };
-    const fail = (status, code, message) => send(status, { code, message });
+    const fail = (status, code, message = code) => send(status, { code, message });
 
     if (req.method === "OPTIONS") {
       res.writeHead(204, {
@@ -101,6 +174,27 @@ export function startFakeApi({
     if (req.method === "GET" && url.pathname === "/__fake/bookings") {
       return send(200, [...bookings.values()].map(({ id, startTime, status }) => ({ id, startTime, status })));
     }
+    // The fake checkout: a page that pays (the booking becomes confirmed) or leaves without paying.
+    let pay;
+    if (req.method === "GET" && (pay = /^\/__fake\/pay\/([^/]+)(\/paid|\/cancel)?$/.exec(url.pathname))) {
+      const booking = [...bookings.values()].find((b) => b.id === pay[1]);
+      if (!booking) return fail(404, "not_found");
+      if (!pay[2]) {
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        res.end(
+          `<!doctype html><title>Fake checkout</title><h1>Pay ${(booking.price / 100).toFixed(2)} EUR</h1>` +
+            `<a data-testid="fake-pay" href="/__fake/pay/${booking.id}/paid">Pay</a> ` +
+            `<a data-testid="fake-leave" href="/__fake/pay/${booking.id}/cancel">Cancel payment</a>`,
+        );
+        return;
+      }
+      // Like the real API, the booking stays pending for a moment until the provider tells Bookla.
+      if (pay[2] === "/paid" && booking.status === "pending") booking.confirmAt = Date.now() + 2500;
+      const back = new URL(returnUrl);
+      back.searchParams.set("result", pay[2] === "/paid" ? "success" : "cancelled");
+      res.writeHead(302, { Location: back.toString() }).end();
+      return;
+    }
 
     let body;
     if (req.method !== "GET") {
@@ -115,7 +209,7 @@ export function startFakeApi({
     }
     const key = req.headers["x-api-key"];
     const bearer = req.headers.authorization;
-    requests.push({ method: req.method, path: url.pathname, key: Boolean(key), bearer: Boolean(bearer) });
+    requests.push({ method: req.method, path: url.pathname, key: Boolean(key), bearer: Boolean(bearer), body });
 
     if (key && bearer) return fail(400, "two_credentials", "Send either x-api-key or Authorization, not both");
     const needKey = () => {
@@ -133,58 +227,120 @@ export function startFakeApi({
     if (req.method === "GET" && (m = /^\/client\/companies\/([^/]+)\/services$/.exec(p))) {
       if (!needKey()) return;
       if (m[1] !== companyId) return fail(403, "client_key_company_mismatch", "Another company");
-      return send(200, [service]);
+      return send(200, services);
     }
     if (req.method === "POST" && (m = /^\/client\/companies\/([^/]+)\/services\/([^/]+)\/(dates|times)$/.exec(p))) {
       if (!needKey()) return;
-      if (m[1] !== companyId || m[2] !== SERVICE_ID) return fail(404, "service_not_found", "Service not found");
+      const def = m[1] === companyId ? defById(m[2]) : undefined;
+      if (!def) return fail(404, "service_not_found", "Service not found");
       if (!body?.from || !body?.to) return fail(400, "invalid_request", "from and to are required");
-      const inWindow = slots().filter((s) => s >= body.from && s <= body.to);
+      if (def.type === "days") {
+        if (m[3] === "dates") {
+          // Like the real API: single days, counted in UTC, only a hint.
+          const days = [];
+          for (let d = 1; d <= 10; d++) days.push(new Date(Date.now() + d * DAY).toISOString().slice(0, 10));
+          return send(200, { timeZone: TIME_ZONE, dates: { [RESOURCE_ID]: days } });
+        }
+        const free = stay(def, body.from, body.to);
+        if (!free) return fail(404, "no_record_found", "No available times found");
+        const amount = def.price * free.nights;
+        return send(200, { timeZone: TIME_ZONE, times: { [RESOURCE_ID]: [{ startTime: free.startTime, duration: `P${free.nights}D`, price: { amount, currency: "EUR" } }] } });
+      }
+      const picked = choice(def, body);
+      if (Array.isArray(picked)) return fail(picked[0], picked[1]);
+      const inWindow = freeSlots(def, picked.spots).filter((s) => s.startTime >= body.from && s.startTime <= body.to);
       if (m[3] === "dates") {
-        return send(200, { timeZone: TIME_ZONE, dates: { [RESOURCE_ID]: [...new Set(inWindow.map(localDate))] } });
+        return send(200, { timeZone: TIME_ZONE, dates: { [RESOURCE_ID]: [...new Set(inWindow.map((s) => localDate(Date.parse(s.startTime))))] } });
       }
       // The real API answers some empty windows with 404 instead of an empty map.
       if (!inWindow.length) return fail(404, "no_record_found", "No available times found");
+      const places = (s) => (def.places ? { spotsAvailable: s.spotsAvailable, totalSpots: s.capacity, bookedSpots: s.capacity - s.spotsAvailable } : {});
+      const perTicket = def.ticketPrices
+        ? { ticketPrices: Object.fromEntries(Object.entries(def.ticketPrices).map(([id, amount]) => [id, { amount, currency: "EUR" }])) }
+        : {};
       return send(200, {
         timeZone: TIME_ZONE,
-        times: {
-          [RESOURCE_ID]: inWindow.map((startTime) => ({
-            startTime,
-            duration: "PT1H",
-            price: { amount: 4000, currency: "EUR" },
-          })),
-        },
+        times: { [RESOURCE_ID]: inWindow.map((s) => ({ startTime: s.startTime, duration: picked.duration, price: { amount: picked.price, currency: "EUR" }, ...places(s), ...perTicket })) },
+      });
+    }
+
+    /** Checks a booking request against its service: sends the error and returns undefined, or returns { def, picked }. */
+    const check = (b) => {
+      const def = b?.companyID === companyId ? defById(b.serviceID) : undefined;
+      if (!def || b.resourceID !== RESOURCE_ID || !b.startTime || !Number.isInteger(b.spots)) {
+        return fail(400, "invalid_request", "companyID, serviceID, resourceID, startTime and spots are required"), undefined;
+      }
+      if (def.type === "days") {
+        const nights = nightsOf(b.duration);
+        if (!nights || b.spots !== 1) return fail(400, "invalid_request", "a stay books duration P<nights>D and spots 1"), undefined;
+        if (!stay(def, b.startTime, iso(Date.parse(b.startTime) + nights * DAY))) return fail(409, "no_times_available", "No time available"), undefined;
+        return { def, picked: { spots: 1, price: def.price * nights, duration: `P${nights}D` } };
+      }
+      const picked = choice(def, b);
+      if (Array.isArray(picked)) return fail(picked[0], picked[1]), undefined;
+      if (picked.spots !== b.spots) return fail(400, "invalid_request", "spots must be 1, the places, or the total of tickets"), undefined;
+      if (!freeSlots(def, b.spots).some((s) => s.startTime === b.startTime)) return fail(409, "no_times_available", "No time available"), undefined;
+      return { def, picked };
+    };
+    const discounted = (price, code) => (code === FAKE_CODE ? Math.round(price * 0.9) : price);
+
+    if (req.method === "POST" && (m = /^\/client\/codes\/([^/]+)\/validate$/.exec(p))) {
+      if (!needKey()) return;
+      const checked = check(body);
+      if (!checked) return;
+      const code = decodeURIComponent(m[1]);
+      // Like the real API: an unknown code is a 200 with canApply false.
+      const canApply = code === FAKE_CODE;
+      return send(200, {
+        canApply,
+        price: discounted(checked.picked.price, code),
+        pluginNameSpace: canApply ? "promocodes" : "",
+        clientID: "00000000-0000-0000-0000-000000000000",
+        clientEmail: "",
+        pluginResponse: {},
       });
     }
     if (req.method === "POST" && p === "/client/bookings") {
       if (!needKey()) return;
-      const { companyID, serviceID, resourceID, startTime, spots, client } = body ?? {};
-      if (companyID !== companyId || serviceID !== SERVICE_ID || resourceID !== RESOURCE_ID || spots !== 1) {
-        return fail(400, "invalid_request", "companyID, serviceID, resourceID and spots 1 are required");
-      }
+      const checked = check(body);
+      if (!checked) return;
+      const { def, picked } = checked;
+      const { client } = body;
       if (!client?.email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(client.email)) {
         return fail(400, "client_data_is_required", "Client data is required");
       }
-      if (!slots().includes(startTime)) return fail(409, "no_times_available", "No time available");
+      // Like the real API, a code that does not apply is ignored: the full price is charged.
+      const price = discounted(picked.price, body.code);
+      const servicePolicy = policyOf(def);
+      const start = Date.parse(body.startTime);
+      // A stay's check-in (15:00) and check-out (11:00) times are applied when it is booked.
+      const startTime = def.type === "days" ? iso(start + 15 * HOUR) : body.startTime;
+      const endTime = def.type === "days" ? iso(start + nightsOf(picked.duration) * DAY + 11 * HOUR) : iso(start + hoursOf(picked.duration) * HOUR);
       const accessToken = randomBytes(32).toString("base64url");
+      const id = randomUUID();
+      const toPay = servicePolicy === "prepayment" && price > 0;
       const booking = {
-        id: randomUUID(),
+        id,
         companyID: companyId,
-        serviceID,
-        resourceID,
+        serviceID: def.id,
+        resourceID: RESOURCE_ID,
         startTime,
-        endTime: new Date(Date.parse(startTime) + 3600_000).toISOString().replace(".000Z", "Z"),
-        duration: "PT1H",
-        type: "fixed",
-        spots: 1,
-        price: 4000,
+        endTime,
+        duration: picked.duration,
+        type: def.type,
+        spots: picked.spots,
+        ...(picked.tickets ? { tickets: Object.fromEntries(Object.entries(picked.tickets).map(([t, q]) => [t, { spots: q, price: def.ticketPrices[t] * q }])) } : {}),
+        price,
         currency: "EUR",
-        status: policy === "instant" ? "confirmed" : "pending",
-        bookingPolicy: policy,
+        status: servicePolicy === "confirmation" || toPay ? "pending" : "confirmed",
+        bookingPolicy: servicePolicy,
+        ...(toPay ? { paymentURL: `http://${req.headers.host}/__fake/pay/${id}`, paymentExpiresAt: iso(Date.now() + 15 * 60_000) } : {}),
         accessToken,
         metaData: body.metaData ?? {},
         createdAt: new Date().toISOString(),
       };
+      // The slot the booking holds (a stay's check-in time differs from it); not part of the answer.
+      Object.defineProperty(booking, "slotStart", { value: body.startTime, enumerable: false });
       bookings.set(accessToken, booking);
       return send(200, booking);
     }
@@ -192,16 +348,18 @@ export function startFakeApi({
       if (!noCredential()) return;
       const booking = m[1] === companyId ? bookings.get(decodeURIComponent(m[2])) : undefined;
       if (!booking) return fail(500, "internal_error", "Internal server error");
+      if (booking.confirmAt && Date.now() >= booking.confirmAt && booking.status === "pending") booking.status = "confirmed";
+      const service = services.find((s) => s.id === booking.serviceID);
       if (req.method === "GET" && !m[3]) {
         // The flags come from the Booking Rules plugin, for future confirmed bookings only.
         const open = bookingRules && Date.parse(booking.startTime) > Date.now() && booking.status === "confirmed";
-        const { accessToken: _token, ...shown } = booking;
+        const { accessToken: _token, paymentURL: _url, confirmAt: _at, ...shown } = booking;
         return send(200, {
           ...shown,
           reschedulingAllowed: open,
           cancellationAllowed: open,
           cancellationRefundPercentage: open ? 100 : 0,
-          service: { id: service.id, name: service.name, type: service.type, timeZone: TIME_ZONE, tickets: [] },
+          service: { id: service.id, name: service.name, type: service.type, timeZone: TIME_ZONE, tickets: service.tickets },
           resource: service.resources[0],
           contactDetails: { email: "hello@example.com" },
           pluginData: {},
@@ -238,6 +396,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     companyId: process.env.BOOKLA_DEMO_COMPANY_ID || FAKE_COMPANY_ID,
     bookingRules: process.env.SMOKE_FAKE_BOOKING_RULES === "1",
     policy: process.env.SMOKE_FAKE_POLICY === "confirmation" ? "confirmation" : "instant",
+    ...(process.env.SMOKE_FAKE_RETURN_URL ? { returnUrl: process.env.SMOKE_FAKE_RETURN_URL } : {}),
   });
   console.log(`fake Bookla API at ${api.url}`);
 }
