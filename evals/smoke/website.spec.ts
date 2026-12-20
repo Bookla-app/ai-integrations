@@ -203,12 +203,29 @@ test.describe("client area", () => {
     // Cancelled through the customer's route, and in Bookla: the request and the answer may take a moment.
     await expect.poll(cancelSent, { timeout: 20_000, message: "the cancel went through the customer's route, POST /client/bookings/{id}/cancel" }).toBe(true);
     await expect.poll(async () => (await api.guestBooking.get(booked.accessToken!)).status, { timeout: 20_000, message: "the booking is cancelled in Bookla" }).toBe("cancelled");
-    await expect(saysCancelled, "the booking shows as cancelled (data-testid=status)").toBeVisible({ timeout: 20_000 });
+    // Then the page says so for this booking, or no longer shows it (My bookings may move a cancelled
+    // booking to a tab or section for past and cancelled ones). It fails while the booking still shows
+    // with another status, or with none, also once the page is quiet (not a moment between renders).
+    const shownStatus = statusOfIt.filter({ visible: true });
+    const settled = async () => (await saysCancelled.isVisible()) || (!(await row.isVisible()) && (await shownStatus.count()) === 0);
+    const statusNow = async () => (await shownStatus.allTextContents()).map((t) => t.trim()).join(" | ");
+    await expect.poll(settled, { timeout: 20_000, message: "the booking shows as cancelled (data-testid=status), or no longer shows" }).toBe(true);
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await page.waitForTimeout(1_000);
+    expect(await settled(), `the booking shows as cancelled (data-testid=status), or no longer shows ("${await statusNow()}")`).toBe(true);
 
-    // Sign out: the server ends the session, and the sign-in form is back on a new load.
+    // Sign out: on this page, or else on the sign-in page or a page in SMOKE_PAGES (a profile page,
+    // say), the first that shows it. The server ends the session, and the sign-in form is back on a
+    // new load.
     const signOut = page.getByTestId("sign-out").filter({ visible: true }).first();
-    if (!(await signOut.isVisible())) await page.goto(env.signInPath);
-    await page.getByTestId("sign-out").filter({ visible: true }).first().click();
+    let found = await signOut.isVisible();
+    for (const path of [...new Set([env.signInPath, ...env.pages])]) {
+      if (found) break;
+      await page.goto(path);
+      found = await signOut.waitFor({ state: "visible", timeout: 3_000 }).then(() => true, () => false);
+    }
+    expect(found, "a sign-out button (data-testid=sign-out) on the signed-in page, the sign-in page or a page in SMOKE_PAGES").toBe(true);
+    await signOut.click();
     await expect.poll(() => logouts.length, { timeout: 20_000, message: "sign-out calls POST /client/auth/logout" }).toBeGreaterThan(0);
     expect(logouts.some((status) => status >= 200 && status < 300), `the server ended the session (POST /client/auth/logout answered ${logouts.join(", ")})`).toBe(true);
     if (!env.live && accessToken) {

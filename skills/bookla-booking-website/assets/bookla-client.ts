@@ -1219,7 +1219,8 @@ export function createBooklaClient(options: BooklaClientOptions) {
     /**
      * The signed-in customer's bookings, the latest start first.
      * @param list Paging: 10 a page by default, at most 100.
-     * @returns One page of bookings; read on with `offset` until `total`.
+     * @returns One page of bookings; read on with `offset` until a page holds fewer than `limit`
+     *   (take `total` from the first page only: later pages can answer `0`).
      */
     list: (list: ListOptions = {}): Promise<BookingList> =>
       call<BookingList>("bookings.list", { query: { limit: list.limit, offset: list.offset } }),

@@ -179,7 +179,7 @@ The scripts read `.env`. Where the project's env file has another name (`.env.lo
    ```
 
    Only the env file and a generated `config.js` may hold the key. If one of them is listed, add it to `.gitignore`, and when git tracks it, `git rm --cached` it after telling the user (the next pull deletes teammates' copies). Any other file listed, a source file or `.env.example`, has the key written into it: take it out and read it from the config module.
-7. **Check that the build holds no other secret.** The website key is in the built files by design; nothing else from the env files may be. This reads every env file a build may read (`.env`, `.env.local`, `.env.production`, `.env.production.local`), looks for each value other than the three Bookla ones in the build folders you name, and prints names and files, never values. Name `dist` for Vite, and `.next/static .next/server/app` for Next.js (`out` too with a static export):
+7. **Check that the build holds no other secret.** The website key is in the built files by design. This reads every env file a build may read (`.env`, `.env.local`, `.env.production`, `.env.production.local`), looks for each value other than the three Bookla ones in the build folders you name, and prints names and files, never values, marking names with a public prefix (`VITE_`, `NEXT_PUBLIC_`, `PUBLIC_`). Name `dist` for Vite, and `.next/static .next/server/app` for Next.js (`out` too with a static export):
 
    ```bash
    node -e '
@@ -189,11 +189,11 @@ The scripts read `.env`. Where the project's env file has another name (`.env.lo
      .filter(([, n, v]) => !/BOOKLA_(REGION|COMPANY_ID|API_KEY)$/.test(n) && v.length >= 8);
    const outs = process.argv.slice(1).filter((d) => fs.existsSync(d));
    const files = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(dir, e.name)) : [path.join(dir, e.name)]));
-   const found = outs.flatMap(files).flatMap((f) => { const text = fs.readFileSync(f, "latin1"); return secret.filter(([, , v]) => text.includes(v)).map(([label]) => `${label} in ${f}`); });
+   const found = outs.flatMap(files).flatMap((f) => { const text = fs.readFileSync(f, "latin1"); return secret.filter(([, , v]) => text.includes(v)).map(([label, n]) => `${label} in ${f}${/^(VITE_|NEXT_PUBLIC_|PUBLIC_)/.test(n) ? " (public prefix)" : ""}`); });
    console.log(found.length ? found.join("\n") : `${secret.length} other env values, none in ${outs.join(", ") || "(no build folder found)"}.`);' dist
    ```
 
-   Anything listed must come out of browser code. "0 other env values" means the env files hold only the Bookla ones: nothing else to find. Then check by eye that the code holds no standard key, backend key or customer token.
+   A listed name without "(public prefix)" is a leak: it must come out of browser code. A listed name with it was published on purpose when the project already had it before you started (a site address, an analytics ID, a payment provider's publishable key): leave it and name it to the user in the hand-over, unless its name or value is plainly a secret (a secret key, a token, a password), which must come out. One you added, other than the three Bookla ones, must come out. "0 other env values" means the env files hold only the Bookla ones: nothing else to find. Then check by eye that the code holds no standard key, backend key or customer token.
 
 ### 9. Hand over
 

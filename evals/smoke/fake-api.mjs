@@ -534,11 +534,15 @@ export function startFakeApi({
         return b;
       };
       if (req.method === "GET" && p === "/client/bookings") {
-        // Like the real list: the latest start first, 10 a page by default, at most 100.
-        const limit = Math.max(0, Math.min(Number(url.searchParams.get("limit") || 10), 100));
-        const offset = Number(url.searchParams.get("offset") || 0);
+        // Like the real list: the latest start first, 10 a page by default (for `limit=0` too), at most
+        // 100. The real list counts with the paged query, so only a first page holds the true `total`;
+        // any later page (or `limit` below 0) answers `total: 0`.
+        const asked = Number(url.searchParams.get("limit") || 0);
+        const limit = asked === 0 ? 10 : Math.max(0, Math.min(asked, 100));
+        const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
         const all = mine.map(settle).sort((a, b) => Date.parse(b.startTime) - Date.parse(a.startTime));
-        return send(200, { total: all.length, limit, offset, bookings: all.slice(offset, offset + limit).map(asListed) });
+        const total = offset > 0 || limit === 0 ? 0 : all.length;
+        return send(200, { total, limit, offset, bookings: all.slice(offset, offset + limit).map(asListed) });
       }
       if ((m = /^\/client\/bookings\/([^/]+)(\/cancel)?$/.exec(p))) {
         const booking = mine.find((b) => b.id === m[1]);

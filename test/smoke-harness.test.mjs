@@ -670,7 +670,7 @@ test("cancel: only a confirmed or pending booking can be cancelled, and a failed
   }
 });
 
-test("customer list: the latest start first, 10 a page by default, at most 100", async () => {
+test("customer list: the latest start first, 10 a page by default, at most 100, total on the first page only", async () => {
   const fake = await startFakeApi();
   try {
     // Six times each on two services, booked soonest first, so the order of the list cannot come
@@ -682,10 +682,13 @@ test("customer list: the latest start first, 10 a page by default, at most 100",
       }
     }
     assert.equal(made.length, 12);
+    const pick = (page) => [page.total, page.limit, page.bookings.length];
     const tokens = await signIn(fake, "regular@example.com");
     const first = (await asCustomer(fake, "/client/bookings", tokens.accessToken)).body;
     assert.deepEqual([first.total, first.limit, first.offset, first.bookings.length], [12, 10, 0, 10]);
     const rest = (await asCustomer(fake, "/client/bookings?limit=10&offset=10", tokens.accessToken)).body;
+    assert.deepEqual([rest.total, rest.limit, rest.offset, rest.bookings.length], [0, 10, 10, 2], "a later page answers total 0, as the real list does");
+    assert.deepEqual(pick((await asCustomer(fake, "/client/bookings?limit=0", tokens.accessToken)).body), [12, 10, 10], "limit=0 means 10");
     const listed = [...first.bookings, ...rest.bookings];
     assert.deepEqual(listed.map((b) => b.id).sort(), made.map((b) => b.id).sort());
     const starts = listed.map((b) => Date.parse(b.startTime));

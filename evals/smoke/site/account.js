@@ -106,13 +106,14 @@ function row(booking, service) {
   return li;
 }
 
-/** Every booking of the customer: the list comes latest start first, at most 100 a page. */
+/** Every booking of the customer: the list comes latest start first, at most 100 a page, and only the
+ * first page's `total` can be trusted, so read on until a page holds fewer than 100. */
 async function allBookings() {
   const all = [];
   for (let offset = 0; ; offset += 100) {
     const page = await bookla.bookings.list({ limit: 100, offset });
     all.push(...page.bookings);
-    if (!page.bookings.length || all.length >= page.total) return all;
+    if (page.bookings.length < 100) return all;
   }
 }
 

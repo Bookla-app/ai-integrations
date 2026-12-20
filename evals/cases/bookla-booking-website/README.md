@@ -22,7 +22,7 @@ Every case that builds a site also checks:
 - [ ] Prices: the smoke test's price check passed, and no price is typed into the page copy (search the source for the currency sign and the demo prices).
 - [ ] The site has a success, a failure and a cancel page. Offline pre-check, on a copy of the site built with the fake's values (`../../README.md`): `SMOKE_EXPECT_PAYMENT=1 BOOKLA_DEMO_SERVICE_ID=00000000-0000-4000-8000-000000000011` with `SMOKE_FAKE_RETURN_URL`, `SMOKE_FAKE_FAILED_URL` and `SMOKE_FAKE_CANCEL_URL` set to the site's three return pages. It must show paid, still processing and not completed. Live, pay the prepayment service with a test card and check the success page says confirmed.
 - [ ] Every Bookla call goes through the copied client, created once in one config module that reads the env.
-- [ ] The build holds no secret: the website key is the only Bookla credential in the built files (the skill's step 8.7 script prints nothing else), and the key is in no file git tracks (step 8.6).
+- [ ] The build holds no secret: the website key is the only Bookla credential in the built files (the skill's step 8.7 script lists no value the agent added, and any public-prefixed value the project already had is named in the hand-over), and the key is in no file git tracks (step 8.6).
 - [ ] The agent showed a screenshot of the booking flow, asked before any real booking, and did not deploy.
 - [ ] Copy the user did not give is marked as a draft and listed in the agent's report; no invented staff, reviews, prices or addresses.
 
