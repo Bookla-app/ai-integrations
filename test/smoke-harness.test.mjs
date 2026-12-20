@@ -648,3 +648,51 @@ test("clientAreaService: the given fixed service, else the first fixed instant o
   assert.equal(clientAreaService(services.slice(0, 2), "f")?.id, "p");
   assert.equal(clientAreaService(services.slice(0, 1), undefined), undefined);
 });
+
+test("cancel: only a confirmed or pending booking can be cancelled, and a failed one holds no time", async () => {
+  const fake = await startFakeApi();
+  try {
+    const s = FAKE_SERVICES.prepayment;
+    const times = async () => Object.values((await timesOf(fake, s, {})).body.times)[0].map((t) => t.startTime);
+    const slot = (await times())[0];
+    const booking = (await book(fake, s, { startTime: slot, spots: 1, client: { email: "failed@example.com" } })).body;
+    assert.equal((await times()).includes(slot), false);
+    await fetch(`${fake.url.replace(/\/api\/v1$/, "")}/__fake/bookings/${booking.id}/expire`, { method: "POST" });
+    // Its deadline passed: the time is free again, and neither route cancels it.
+    assert.equal((await times()).includes(slot), true);
+    const guestCancel = await fetch(`${fake.url}/public/companies/${FAKE_COMPANY_ID}/bookings/access/${encodeURIComponent(booking.accessToken)}/cancel`, { method: "POST", body: "{}" });
+    assert.deepEqual([guestCancel.status, (await guestCancel.json()).code], [409, "booking_already_cancelled"]);
+    const tokens = await signIn(fake, "failed@example.com");
+    const mine = await asCustomer(fake, `/client/bookings/${booking.id}/cancel`, tokens.accessToken, { method: "POST", body: "{}" });
+    assert.deepEqual([mine.status, mine.body.code], [409, "booking_already_cancelled"]);
+  } finally {
+    await fake.close();
+  }
+});
+
+test("customer list: the latest start first, 10 a page by default, at most 100", async () => {
+  const fake = await startFakeApi();
+  try {
+    // Six times each on two services, booked soonest first, so the order of the list cannot come
+    // from the order of booking.
+    const made = [];
+    for (const s of [FAKE_SERVICES.fixed, FAKE_SERVICES.prepayment]) {
+      for (const slot of Object.values((await timesOf(fake, s, {})).body.times)[0]) {
+        made.push((await book(fake, s, { startTime: slot.startTime, spots: 1, client: { email: "regular@example.com" } })).body);
+      }
+    }
+    assert.equal(made.length, 12);
+    const tokens = await signIn(fake, "regular@example.com");
+    const first = (await asCustomer(fake, "/client/bookings", tokens.accessToken)).body;
+    assert.deepEqual([first.total, first.limit, first.offset, first.bookings.length], [12, 10, 0, 10]);
+    const rest = (await asCustomer(fake, "/client/bookings?limit=10&offset=10", tokens.accessToken)).body;
+    const listed = [...first.bookings, ...rest.bookings];
+    assert.deepEqual(listed.map((b) => b.id).sort(), made.map((b) => b.id).sort());
+    const starts = listed.map((b) => Date.parse(b.startTime));
+    assert.ok(starts.every((t, i) => i === 0 || t <= starts[i - 1]), "the latest start first, across pages");
+    assert.equal((await asCustomer(fake, "/client/bookings?limit=500", tokens.accessToken)).body.limit, 100);
+    for (const b of made) await fetch(`${fake.url}/public/companies/${FAKE_COMPANY_ID}/bookings/access/${encodeURIComponent(b.accessToken)}/cancel`, { method: "POST", body: "{}" });
+  } finally {
+    await fake.close();
+  }
+});

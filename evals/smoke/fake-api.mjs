@@ -172,7 +172,8 @@ export function startFakeApi({
     metaData: {},
   }));
   const defById = (id) => Object.values(FAKE_SERVICES).find((d) => d.id === id);
-  const live = (def) => [...bookings.values()].filter((b) => b.serviceID === def.id && b.status !== "cancelled");
+  // Bookings that hold time: a cancelled one does not, nor a failed one (its time was released).
+  const live = (def) => [...bookings.values()].filter((b) => b.serviceID === def.id && b.status !== "cancelled" && b.status !== "failed");
   const bookedAt = (def, startTime) => live(def).filter((b) => b.startTime === startTime).reduce((n, b) => n + b.spots, 0);
 
   /** What a request for this service books, { spots, price, duration, tickets? }, or an error [status, code]. */
@@ -533,9 +534,10 @@ export function startFakeApi({
         return b;
       };
       if (req.method === "GET" && p === "/client/bookings") {
-        const limit = Number(url.searchParams.get("limit") || 20);
+        // Like the real list: the latest start first, 10 a page by default, at most 100.
+        const limit = Math.max(0, Math.min(Number(url.searchParams.get("limit") || 10), 100));
         const offset = Number(url.searchParams.get("offset") || 0);
-        const all = mine.map(settle).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        const all = mine.map(settle).sort((a, b) => Date.parse(b.startTime) - Date.parse(a.startTime));
         return send(200, { total: all.length, limit, offset, bookings: all.slice(offset, offset + limit).map(asListed) });
       }
       if ((m = /^\/client\/bookings\/([^/]+)(\/cancel)?$/.exec(p))) {
@@ -543,7 +545,8 @@ export function startFakeApi({
         if (req.method === "GET" && !m[2]) return booking ? send(200, asListed(settle(booking))) : fail(500, "internal_error", "Failed to get client booking");
         if (req.method === "POST" && m[2]) {
           if (!booking) return fail(404, "booking_not_found", "Booking not found");
-          if (booking.status === "cancelled") return fail(409, "booking_already_cancelled", "Booking already cancelled");
+          // Like the real API, only a confirmed or pending booking can be cancelled.
+          if (booking.status !== "confirmed" && booking.status !== "pending") return fail(409, "booking_already_cancelled", "Booking already cancelled");
           booking.status = "cancelled";
           if (body?.metaData) booking.metaData = { ...booking.metaData, ...body.metaData };
           return send(200, asListed(booking));
@@ -581,7 +584,7 @@ export function startFakeApi({
         });
       }
       if (req.method === "POST" && m[3]) {
-        if (booking.status === "cancelled") return fail(409, "booking_already_cancelled", "Booking already cancelled");
+        if (booking.status !== "confirmed" && booking.status !== "pending") return fail(409, "booking_already_cancelled", "Booking already cancelled");
         booking.status = "cancelled";
         if (body?.metaData) booking.metaData = { ...booking.metaData, ...body.metaData };
         return send(200, { id: booking.id, status: booking.status, price: booking.price, currency: booking.currency });

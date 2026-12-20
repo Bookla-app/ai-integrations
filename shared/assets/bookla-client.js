@@ -1101,9 +1101,9 @@ export function createBooklaClient(options) {
          */
         createBulk: (requests) => call("bookings.createBulk", { body: { bookings: requests.map((r) => withCompany(r)) } }),
         /**
-         * The signed-in customer's bookings.
-         * @param {ListOptions} [list] Paging.
-         * @returns {Promise<BookingList>} One page of bookings.
+         * The signed-in customer's bookings, the latest start first.
+         * @param {ListOptions} [list] Paging: 10 a page by default, at most 100.
+         * @returns {Promise<BookingList>} One page of bookings; read on with `offset` until `total`.
          */
         list: (list = {}) => call("bookings.list", { query: { limit: list.limit, offset: list.offset } }),
         /**

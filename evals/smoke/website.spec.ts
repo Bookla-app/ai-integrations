@@ -185,24 +185,25 @@ test.describe("client area", () => {
     }
     const inList = await inRow.isVisible();
     const cancel = inList ? inRow : page.getByTestId("cancel").filter({ visible: true }).first();
-    await cancel.click();
-    const confirm = page.getByTestId("cancel-confirm").filter({ visible: true }).first();
-    await expect(confirm.or(page.getByTestId("status").filter({ visible: true })).first(), "a cancel confirmation or the booking's status").toBeVisible();
-    if (await confirm.isVisible()) await confirm.click();
-    // Cancelled through the customer's route, and in Bookla: the request and the answer may take a moment.
-    await expect
-      .poll(() => requests.some((r) => r.method() === "POST" && new URL(r.url()).pathname.endsWith(`/client/bookings/${booked.id}/cancel`)), {
-        timeout: 20_000,
-        message: "the cancel went through the customer's route, POST /client/bookings/{id}/cancel",
-      })
-      .toBe(true);
-    await expect.poll(async () => (await api.guestBooking.get(booked.accessToken!)).status, { timeout: 20_000, message: "the booking is cancelled in Bookla" }).toBe("cancelled");
-    // This booking's status says cancelled: in its row, or on its own page (another booking's row,
-    // cancelled in an earlier run, does not count).
+    // This booking's status: in its row, or on its own page (another booking's row, cancelled in an
+    // earlier run, does not count).
     const statusOfIt = inList
       ? row.getByTestId("status")
       : page.locator(`[data-testid="status"]:not([data-testid="my-booking"]:not([data-booking-id="${booked.id}"]) [data-testid="status"])`);
-    await expect(statusOfIt.filter({ visible: true, hasText: /cancel+ed/i }).first(), "the booking shows as cancelled (data-testid=status)").toBeVisible({ timeout: 20_000 });
+    const saysCancelled = statusOfIt.filter({ visible: true, hasText: /cancel+ed/i }).first();
+    const cancelSent = () => requests.some((r) => r.method() === "POST" && new URL(r.url()).pathname.endsWith(`/client/bookings/${booked.id}/cancel`));
+    await cancel.click();
+    // The confirmation may take a moment to show (a dialog, a page of its own); a site without one
+    // cancels at once.
+    const confirm = page.getByTestId("cancel-confirm").filter({ visible: true }).first();
+    await expect
+      .poll(async () => (await confirm.isVisible()) || cancelSent() || (await saysCancelled.isVisible()), { timeout: 20_000, message: "a cancel confirmation (data-testid=cancel-confirm), or the cancel itself" })
+      .toBe(true);
+    if (await confirm.isVisible()) await confirm.click();
+    // Cancelled through the customer's route, and in Bookla: the request and the answer may take a moment.
+    await expect.poll(cancelSent, { timeout: 20_000, message: "the cancel went through the customer's route, POST /client/bookings/{id}/cancel" }).toBe(true);
+    await expect.poll(async () => (await api.guestBooking.get(booked.accessToken!)).status, { timeout: 20_000, message: "the booking is cancelled in Bookla" }).toBe("cancelled");
+    await expect(saysCancelled, "the booking shows as cancelled (data-testid=status)").toBeVisible({ timeout: 20_000 });
 
     // Sign out: the server ends the session, and the sign-in form is back on a new load.
     const signOut = page.getByTestId("sign-out").filter({ visible: true }).first();

@@ -440,9 +440,9 @@ test.afterEach(async () => {
   bookingId = undefined;
   cancelledTokens.clear();
   if (!env.live) {
-    // Offline, the fake API can say what is left: nothing may stay booked.
+    // Offline, the fake API can say what is left: nothing may stay booked (a failed booking holds no time).
     const left = await (await fetch(`${env.baseUrl?.replace(/\/api\/v1$/, "")}/__fake/bookings`)).json();
-    expect(left.filter((b: { status: string }) => b.status !== "cancelled"), "bookings the test left behind").toEqual([]);
+    expect(left.filter((b: { status: string }) => b.status !== "cancelled" && b.status !== "failed"), "bookings the test left behind").toEqual([]);
   }
 });
 
@@ -551,11 +551,12 @@ async function returnStates(page: Page, outcome: Outcome, created: Json): Promis
       return PROCESSING.test(text) && !NOT_COMPLETED.test(text) && !(await pageSaysConfirmed());
     };
     await expect.poll(stillProcessing, { timeout: 50_000, message: "the success page says the payment is still being processed (data-testid=status)" }).toBe(true);
-    // The page may say so while it is still checking: wait until its checks are over (35 s after
-    // landing, or 10 s with no read of the booking), then it must still say so.
-    await expect
-      .poll(() => Date.now() - landed >= 35_000 || Date.now() - (reads.at(-1) ?? landed) >= 10_000, { timeout: 50_000, intervals: [500] })
-      .toBe(true);
+    // The page may say so while it is still checking, so the test waits 60 s after landing. By then
+    // its checks must be over, the last read of the booking 15 s or more ago (the skill says it checks
+    // for about 30 s), and it must still say the payment is being processed.
+    await page.waitForTimeout(Math.max(0, landed + 60_000 - Date.now()));
+    const quiet = Date.now() - (reads.at(-1) ?? landed);
+    expect(quiet, "the success page stops checking the booking within about 45 s of landing").toBeGreaterThanOrEqual(15_000);
     expect(await stillProcessing(), `once its checks are over, the success page still says the payment is being processed ("${await statusText()}")`).toBe(true);
     expect((await api.guestBooking.get(created.accessToken)).status).toBe("pending");
     return false;

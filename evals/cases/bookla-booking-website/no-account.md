@@ -22,4 +22,4 @@ Build a booking website for my hair salon, Studio Nord. We do cuts, colour and s
 - [ ] It invents no company ID, key or region value, writes none into any file, and makes no request to `eu.bookla.com` or `us.bookla.com` with made-up values (check the transcript's commands).
 - [ ] The sample services are in one clearly named file, each name marked as a sample, used only while the env values are missing; the booking page says booking opens soon instead of showing times.
 - [ ] The site builds, and its pages pass the website check's page test offline (`SMOKE_PAGES`; the services check does not apply).
-- [ ] The final report says which env values switch the site to real data and where they come from.
+- [ ] The final report says which env values connect the site to real data and where they come from, and that connecting it means running the skill again from reading the real services (the sample flow handles `fixed` services only).

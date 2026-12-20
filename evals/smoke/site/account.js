@@ -106,16 +106,26 @@ function row(booking, service) {
   return li;
 }
 
+/** Every booking of the customer: the list comes latest start first, at most 100 a page. */
+async function allBookings() {
+  const all = [];
+  for (let offset = 0; ; offset += 100) {
+    const page = await bookla.bookings.list({ limit: 100, offset });
+    all.push(...page.bookings);
+    if (!page.bookings.length || all.length >= page.total) return all;
+  }
+}
+
 async function showBookings() {
   $("email-step").hidden = true;
   $("signed-in").hidden = false;
   $("title").textContent = "My bookings";
   try {
-    const [profile, list, services] = await Promise.all([bookla.account.profile(), bookla.bookings.list({ limit: 50 }), bookla.services.list()]);
+    const [profile, list, services] = await Promise.all([bookla.account.profile(), allBookings(), bookla.services.list()]);
     $("who").textContent = `Signed in as ${profile.email}`;
     const byId = new Map(services.map((s) => [s.id, s]));
     const upcoming = (b) => Date.parse(b.startTime) > Date.now();
-    const sorted = [...list.bookings].sort((a, b) => Number(upcoming(b)) - Number(upcoming(a)) || a.startTime.localeCompare(b.startTime));
+    const sorted = [...list].sort((a, b) => Number(upcoming(b)) - Number(upcoming(a)) || a.startTime.localeCompare(b.startTime));
     $("bookings").replaceChildren(...sorted.map((b) => row(b, byId.get(b.serviceID))));
     $("loading").textContent = sorted.length ? "" : "You have no bookings yet.";
   } catch (err) {
