@@ -52,7 +52,7 @@ src/style.css            shared styles
 .env  .env.example  .gitignore
 ```
 
-Start an empty folder with `npm create vite@latest . -- --template vanilla-ts --no-interactive --no-immediate` (no framework, unless the user wants one; the two flags stop it from asking and from starting a dev server). Vite 8 needs Node.js 20.19 or later (22.12 or later on 22). Delete the template's demo files (`counter.ts`, `main.ts`, its images and icons) and the `<link>` to its favicon, replace its demo `style.css`, and set the `<title>` and the package name. List every HTML file as a build input, or the build drops it:
+Scaffold with `npm create vite@latest <folder> -- --template vanilla-ts --no-interactive --no-immediate` (no framework, unless the user wants one; the two flags stop it from asking and from starting a dev server). It cancels, printing "Operation cancelled" with exit code 0, in a folder that holds anything but `.git`: an env file, a `.gitignore`, a skills folder such as `.claude/`. So when the project folder is not empty, scaffold into a new subfolder (`npm create vite@latest vite-tmp -- …`) and move its files up without replacing any that exist (merge its `.gitignore` into the one there), then delete the subfolder. **Never pass `--overwrite`**: it deletes every file but `.git`, the env file and its key included. Vite 8 needs Node.js 20.19 or later (22.12 or later on 22). Delete the template's demo files (`counter.ts`, `main.ts`, its images and icons) and the `<link>` to its favicon, replace its demo `style.css`, and set the `<title>` and the package name. List every HTML file as a build input, or the build drops it:
 
 ```ts
 // vite.config.ts

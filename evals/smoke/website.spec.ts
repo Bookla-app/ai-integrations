@@ -1,17 +1,20 @@
-// Checks of a whole booking website (the bookla-booking-website skill), next to the booking test:
-//   - the services page lists the business's services by their Bookla names, and no other;
+// Checks of a whole booking website (the bookla-booking-website skill), next to the booking test.
+// They run on the hand-written site, and on a generated one when SMOKE_WEBSITE=1, SMOKE_SERVICES_PATH
+// or SMOKE_PAGES asks for them, so a one-page booking-flow site runs the booking test alone:
+//   - the services page lists the business's services by their Bookla names, each once, and no other;
 //   - every page renders at 375 and 1280 px with no sideways scrolling, and passes a basic
 //     accessibility check (axe-core's WCAG 2.1 A and AA rules, no positive tabindex, a visible focus);
 //   - the client area (SMOKE_CLIENT_AREA=1; always on the hand-written site offline) signs in with an
-//     emailed code, shows a booking made as a guest with the same email, cancels it through the
-//     customer's own route, and signs out.
+//     emailed code, shows a booking made as a guest with that email, cancels it through the
+//     customer's own route, and signs out on the server.
 // The site marks its controls with data-testid attributes (evals/README.md, "Test hooks").
 
 import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
 import { createBooklaClient, dayRangeInZone } from "../../shared/assets/bookla-client.js";
-import { AXE_PATH, signInCode } from "./site-tools.mjs";
-import { smokeEnv, smokeService } from "./smoke-env.mjs";
-import { serviceNameIn, showsHourIn } from "./text-checks.mjs";
+import { accessibilityProblems, expectAccessible, focusProblems, sidewaysScroll } from "./page-checks";
+import { signInCode } from "./site-tools.mjs";
+import { clientAreaService, smokeEnv } from "./smoke-env.mjs";
+import { serviceNameIn, serviceNamedBy, showsHourIn } from "./text-checks.mjs";
 
 const env = smokeEnv();
 const api = createBooklaClient({
@@ -58,25 +61,32 @@ function notChecked(note: string): void {
   console.warn(`SMOKE NOT CHECKED: ${note}`);
 }
 
-test("the services page lists the business's services by their Bookla names, and no other", async ({ page }) => {
+test("the services page lists the business's services by their Bookla names, each once, and no other", async ({ page }) => {
+  test.skip(!env.servicesCheck, env.website ? "the hand-written page lists only BOOKLA_DEMO_SERVICE_ID's service" : "not a website: set SMOKE_SERVICES_PATH, SMOKE_PAGES or SMOKE_WEBSITE=1");
   await toFake(page);
   const names = (await api.services.list()).map((s) => s.name);
   expect(names.length, "the company lists no services").toBeGreaterThan(0);
   await page.goto(env.servicesPath);
+  await page.waitForLoadState("networkidle");
   const items = page.getByTestId("service").filter({ visible: true });
   await expect(items.first(), `no service on ${env.servicesPath} (data-testid=service)`).toBeVisible();
   const texts: string[] = [];
   for (const item of await items.all()) texts.push(await textOf(item));
-  for (const text of texts) {
-    expect(serviceNameIn(text, names), `"${text.replace(/\s+/g, " ").trim()}" is not the name of a service the API lists`).toBeTruthy();
+  // Each item is exactly one service's name (the hooks put `service` on the name), and each
+  // service the API lists is on the page once.
+  const named = texts.map((text) => serviceNamedBy(text, names));
+  texts.forEach((text, i) => {
+    expect(named[i], `"${text.replace(/\s+/g, " ").trim()}" is not exactly the name of one service the API lists`).toBeTruthy();
+  });
+  for (const name of names) {
+    expect(named.filter((n) => n === name).length, `the service "${name}" is on ${env.servicesPath} once`).toBe(1);
   }
-  const shown = new Set(texts.map((text) => serviceNameIn(text, names)));
-  for (const name of names) expect(shown.has(name), `the service "${name}" is not on ${env.servicesPath}`).toBe(true);
 });
 
 for (const path of env.pages) {
   for (const width of [375, 1280]) {
     test(`${path} at ${width} px: renders with no sideways scrolling and passes the basic accessibility check`, async ({ page }) => {
+      test.skip(!env.website, "not a website: set SMOKE_PAGES, SMOKE_SERVICES_PATH or SMOKE_WEBSITE=1");
       await toFake(page);
       const errors: string[] = [];
       page.on("pageerror", (err) => errors.push(err.message));
@@ -85,35 +95,14 @@ for (const path of env.pages) {
       expect(response?.status() ?? 0, `${path} answers`).toBeLessThan(400);
       await page.waitForLoadState("networkidle");
 
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-      expect(overflow, `${path} scrolls sideways at ${width} px`).toBeLessThanOrEqual(1);
-
-      await page.addScriptTag({ path: AXE_PATH });
-      const violations = await page.evaluate(async () => {
-        // @ts-expect-error axe is the script added above.
-        const result = await window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } });
-        return (result.violations as Array<{ id: string; help: string; nodes: Array<{ target: string[] }> }>).map(
-          (v) => `${v.id} (${v.help}): ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(", ")}`,
-        );
-      });
-      expect(violations, `accessibility problems on ${path} at ${width} px`).toEqual([]);
+      expect(await sidewaysScroll(page), `${path} scrolls sideways at ${width} px`).toBeLessThanOrEqual(1);
+      expect(await accessibilityProblems(page), `accessibility problems on ${path} at ${width} px`).toEqual([]);
 
       // Focus order: no positive tabindex, which takes elements out of the reading order.
       const positive = await page.locator("[tabindex]").evaluateAll((els) => els.filter((el) => Number(el.getAttribute("tabindex")) > 0).map((el) => el.outerHTML.slice(0, 80)));
       expect(positive, "elements with a positive tabindex").toEqual([]);
-      // A visible focus: each of the first stops of the Tab key shows an outline or a ring.
-      for (let i = 0; i < 6; i++) {
-        await page.keyboard.press("Tab");
-        const focus = await page.evaluate(() => {
-          const el = document.activeElement;
-          if (!el || el === document.body) return null;
-          const style = getComputedStyle(el);
-          const visible = (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0) || style.boxShadow !== "none";
-          return { visible, what: el.outerHTML.slice(0, 80) };
-        });
-        if (!focus) break;
-        expect(focus.visible, `no visible focus on ${focus.what}`).toBe(true);
-      }
+      // A visible focus: each of the first stops of the Tab key looks different focused.
+      expect(await focusProblems(page), `Tab stops on ${path} at ${width} px with no visible focus`).toEqual([]);
       expect(errors, "uncaught errors on the page").toEqual([]);
     });
   }
@@ -139,12 +128,18 @@ test.describe("client area", () => {
     await toFake(page);
     const requests: Request[] = [];
     page.on("request", (r) => requests.push(r));
+    const logouts: number[] = [];
+    page.on("response", (r) => {
+      if (r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/client/auth/logout")) logouts.push(r.status());
+    });
 
-    // A guest booking through the API. Offline the email is new each run and written in another
-    // case than the one signed in with: Bookla finds the customer by email, ignoring case.
+    // A guest booking through the API. Guest checkout matches the email exactly and sign-in picks the
+    // customer's oldest record, so live it uses the test inbox's address exactly as given, as every
+    // earlier run did. Offline the email is new each run, so its only record may be in capitals:
+    // sign-in still finds it, ignoring case.
     const email = env.live ? env.email : `smoke-${crypto.randomUUID().slice(0, 8)}@example.com`;
-    const service = smokeService(await api.services.list(), env.serviceId);
-    expect(service, "no fixed service with the instant policy (or BOOKLA_DEMO_SERVICE_ID) to book").toBeTruthy();
+    const service = clientAreaService(await api.services.list(), env.serviceId);
+    expect(service, "no fixed service to book").toBeTruthy();
     const zone = service!.timeZone!;
     let slot: { resourceID: string; startTime: string } | undefined;
     for (let day = 1; day <= 14 && !slot; day++) {
@@ -154,7 +149,7 @@ test.describe("client area", () => {
       if (resourceID && slots) slot = { resourceID, startTime: slots[0].startTime };
     }
     expect(slot, "no free time in the next 14 days to book").toBeTruthy();
-    const booked = await api.bookings.create({ serviceID: service!.id, ...slot!, spots: 1, client: { email: email.toUpperCase() } });
+    const booked = await api.bookings.create({ serviceID: service!.id, ...slot!, spots: 1, client: { email: env.live ? email : email.toUpperCase() } });
     made.push(booked.accessToken!);
 
     await page.goto(env.signInPath);
@@ -162,7 +157,7 @@ test.describe("client area", () => {
     await page.getByTestId("send-code").click();
     await expect(page.getByTestId("sign-in-code"), "the code field shows after the code is sent (data-testid=sign-in-code)").toBeVisible();
     const code = await signInCode(email, env);
-    expect(code, "the sign-in code is 6 digits").toMatch(/^\d{6}$/);
+    expect(/^\d{6}$/.test(code), "the sign-in code command prints 6 digits").toBe(true);
     await page.getByTestId("sign-in-code").fill(code);
     await page.getByTestId("verify-code").click();
 
@@ -172,6 +167,12 @@ test.describe("client area", () => {
     const rowText = await textOf(row);
     expect(serviceNameIn(rowText, [service!.name]), `the booking shows its service's name ("${rowText.trim()}")`).toBe(service!.name);
     expect(showsHourIn(rowText, booked.startTime, zone), `the booking shows its time in ${zone} ("${rowText.trim()}")`).toBe(true);
+    await page.waitForLoadState("networkidle");
+    await expectAccessible(page, "My bookings");
+    const accessToken = requests
+      .filter((r) => new URL(r.url()).pathname.includes("/client/") && /^Bearer /.test(r.headers().authorization ?? ""))
+      .map((r) => r.headers().authorization.slice(7))
+      .at(-1);
 
     // Cancel: in the list, or on the booking's own page.
     const inRow = row.getByTestId("cancel");
@@ -182,22 +183,38 @@ test.describe("client area", () => {
       expect(isLink || (await link.count()) > 0, "the booking in My bookings has a cancel button or a link to its page").toBe(true);
       await link.click();
     }
-    const cancel = (await inRow.isVisible()) ? inRow : page.getByTestId("cancel").filter({ visible: true }).first();
+    const inList = await inRow.isVisible();
+    const cancel = inList ? inRow : page.getByTestId("cancel").filter({ visible: true }).first();
     await cancel.click();
     const confirm = page.getByTestId("cancel-confirm").filter({ visible: true }).first();
-    const cancelled = page.getByTestId("status").filter({ visible: true, hasText: /cancel/i }).first();
-    await expect(confirm.or(cancelled).first(), "a cancel confirmation or the cancelled status").toBeVisible();
+    await expect(confirm.or(page.getByTestId("status").filter({ visible: true })).first(), "a cancel confirmation or the booking's status").toBeVisible();
     if (await confirm.isVisible()) await confirm.click();
-    await expect(cancelled, "the booking shows as cancelled (data-testid=status)").toBeVisible({ timeout: 20_000 });
-    expect((await api.guestBooking.get(booked.accessToken!)).status).toBe("cancelled");
-    const sent = requests.filter((r) => new URL(r.url()).pathname.endsWith(`/client/bookings/${booked.id}/cancel`));
-    expect(sent.length, "the cancel went through the customer's route, POST /client/bookings/{id}/cancel").toBeGreaterThan(0);
+    // Cancelled through the customer's route, and in Bookla: the request and the answer may take a moment.
+    await expect
+      .poll(() => requests.some((r) => r.method() === "POST" && new URL(r.url()).pathname.endsWith(`/client/bookings/${booked.id}/cancel`)), {
+        timeout: 20_000,
+        message: "the cancel went through the customer's route, POST /client/bookings/{id}/cancel",
+      })
+      .toBe(true);
+    await expect.poll(async () => (await api.guestBooking.get(booked.accessToken!)).status, { timeout: 20_000, message: "the booking is cancelled in Bookla" }).toBe("cancelled");
+    // This booking's status says cancelled: in its row, or on its own page (another booking's row,
+    // cancelled in an earlier run, does not count).
+    const statusOfIt = inList
+      ? row.getByTestId("status")
+      : page.locator(`[data-testid="status"]:not([data-testid="my-booking"]:not([data-booking-id="${booked.id}"]) [data-testid="status"])`);
+    await expect(statusOfIt.filter({ visible: true, hasText: /cancel+ed/i }).first(), "the booking shows as cancelled (data-testid=status)").toBeVisible({ timeout: 20_000 });
 
-    // Sign out, then the sign-in form is back, also on a new load.
+    // Sign out: the server ends the session, and the sign-in form is back on a new load.
     const signOut = page.getByTestId("sign-out").filter({ visible: true }).first();
     if (!(await signOut.isVisible())) await page.goto(env.signInPath);
     await page.getByTestId("sign-out").filter({ visible: true }).first().click();
-    await expect.poll(() => requests.some((r) => r.method() === "POST" && new URL(r.url()).pathname.endsWith("/client/auth/logout")), { message: "sign-out calls POST /client/auth/logout" }).toBe(true);
+    await expect.poll(() => logouts.length, { timeout: 20_000, message: "sign-out calls POST /client/auth/logout" }).toBeGreaterThan(0);
+    expect(logouts.some((status) => status >= 200 && status < 300), `the server ended the session (POST /client/auth/logout answered ${logouts.join(", ")})`).toBe(true);
+    if (!env.live && accessToken) {
+      // Offline the fake ends the access token with the session, as it should be after a sign-out.
+      const after = await fetch(`${env.baseUrl}/client/profile`, { headers: { Authorization: `Bearer ${accessToken}` } });
+      expect(after.status, "the signed-out access token no longer works").toBe(401);
+    }
     await page.goto(env.signInPath);
     await expect(page.getByTestId("sign-in-email"), "signed out, the sign-in form shows again").toBeVisible();
 

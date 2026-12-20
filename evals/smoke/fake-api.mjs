@@ -26,9 +26,11 @@
 //
 // Customer sign-in, as with the Client Login plugin on: an emailed 6-digit code (no email is sent;
 // GET /__fake/sign-in-code?email= gives the test the code), the token pair, refresh and sign-out,
-// and the signed-in routes: my bookings, one booking, cancel, profile, payments and refunds. A
-// customer is found by email, ignoring case, so a guest booking made with the same email is the
-// signed-in customer's too. The customer routes take only the access token: the key alone is a 401.
+// and the signed-in routes: my bookings, one booking, cancel, profile, payments and refunds. Like
+// the real API, guest checkout matches a customer's email exactly, and sign-in picks the oldest
+// customer whose email matches ignoring case: a guest booking is the signed-in customer's when its
+// email was written as on their first record. The customer routes take only the access token: the
+// key alone is a 401.
 //
 //   node fake-api.mjs        listens on SMOKE_FAKE_API_PORT (default 4174)
 //   SMOKE_FAKE_BOOKING_RULES=1   answer the flags as with the Booking Rules plugin on
@@ -124,22 +126,32 @@ export function startFakeApi({
   clientLogin = true,
 } = {}) {
   const bookings = new Map(); // accessToken -> booking
-  const clients = new Map(); // lower-case email -> { id, email, firstName, lastName, createdAt }
-  const codes = new Map(); // lower-case email -> { code, expiresAt, sentAt, tries }
-  const sessions = new Map(); // access token -> lower-case email
+  const clients = []; // the business's customer records, oldest first: { id, email, firstName, lastName, createdAt }
+  const codes = new Map(); // normalised email -> { code, expiresAt, sentAt, tries }
+  const sessions = new Map(); // access token -> customer ID
   const refreshes = new Map(); // refresh token -> access token
-  /** Finds the customer by email, ignoring case, or makes one, as the real API does. */
-  const clientFor = (email, names = {}) => {
-    const key = String(email).toLowerCase();
-    if (!clients.has(key)) {
-      clients.set(key, { id: randomUUID(), email, firstName: names.firstName ?? "", lastName: names.lastName ?? "", createdAt: new Date().toISOString() });
-    }
-    return clients.get(key);
+  /** An email as sign-in compares it: no spaces around it, lower case. */
+  const normal = (email) => String(email).trim().toLowerCase();
+  const addClient = (email, names = {}) => {
+    const client = { id: randomUUID(), email, firstName: names.firstName ?? "", lastName: names.lastName ?? "", createdAt: new Date().toISOString() };
+    clients.push(client);
+    return client;
   };
-  const newPair = (email) => {
+  /**
+   * Guest checkout's customer: the record with exactly this email, or a new one. Like the real
+   * guest login, it does not ignore case: "Jane@Example.com" after "jane@example.com" is a second record.
+   */
+  const guestClient = (email, names) => clients.find((c) => c.email === email) ?? addClient(email, names);
+  /**
+   * Sign-in's customer: the oldest record whose email matches ignoring case and spaces, as the real
+   * Client Login picks; a new record, with the normalised email, when there is none.
+   */
+  const signInClient = (email, names) => clients.find((c) => normal(c.email) === normal(email)) ?? addClient(normal(email), names);
+  const clientById = (id) => clients.find((c) => c.id === id);
+  const newPair = (clientId) => {
     const accessToken = randomBytes(32).toString("base64url");
     const refreshToken = randomBytes(32).toString("base64url");
-    sessions.set(accessToken, email);
+    sessions.set(accessToken, clientId);
     refreshes.set(refreshToken, accessToken);
     return { accessToken, refreshToken, expiresIn: 86400, expiresAt: iso(Date.now() + 86400_000) };
   };
@@ -283,7 +295,7 @@ export function startFakeApi({
       return send(200, { id: booking.id, status: booking.status });
     }
     if (req.method === "GET" && url.pathname === "/__fake/sign-in-code") {
-      const sent = codes.get(String(url.searchParams.get("email") ?? "").toLowerCase());
+      const sent = codes.get(normal(url.searchParams.get("email") ?? ""));
       return sent ? send(200, { code: sent.code }) : fail(404, "no_code", "No code was requested for this email");
     }
 
@@ -308,12 +320,12 @@ export function startFakeApi({
       if (key !== apiKey) return fail(401, "unauthorized", "Unknown API key"), false;
       return true;
     };
-    /** The signed-in customer's lower-case email, from a known access token; or sends 401. */
+    /** The signed-in customer's ID, from a known access token; or sends 401. */
     const needToken = () => {
       const token = /^Bearer (.+)$/.exec(bearer ?? "")?.[1];
-      const email = token && sessions.get(token);
-      if (!email) return fail(401, "unauthorized", key ? "Customer routes take the access token, not the key" : "Sign in again"), undefined;
-      return email;
+      const clientId = token && sessions.get(token);
+      if (!clientId) return fail(401, "unauthorized", key ? "Customer routes take the access token, not the key" : "Sign in again"), undefined;
+      return clientId;
     };
     const noCredential = () => {
       if (key || bearer) return fail(400, "unexpected_credential", "Guest manage routes take no credential"), false;
@@ -402,7 +414,8 @@ export function startFakeApi({
     const discounted = (price, code) => (code === FAKE_CODE ? Math.round(price * 0.9) : price);
 
     if (req.method === "POST" && (m = /^\/client\/codes\/([^/]+)\/validate$/.exec(p))) {
-      if (!needKey()) return;
+      // The key, or a signed-in customer's access token, as the real route takes.
+      if (bearer ? !needToken() : !needKey()) return;
       const checked = check(body);
       if (!checked) return;
       const code = decodeURIComponent(m[1]);
@@ -426,11 +439,11 @@ export function startFakeApi({
       const checked = check(body);
       if (!checked) return;
       const { def, picked } = checked;
-      const client = signedIn ? clients.get(signedIn) : body.client;
+      const client = signedIn ? clientById(signedIn) : body.client;
       if (!client?.email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(client.email)) {
         return fail(400, "client_data_is_required", "Client data is required");
       }
-      const customer = signedIn ? client : clientFor(client.email, client);
+      const customer = signedIn ? client : guestClient(client.email, client);
       // Like the real API, a code that does not apply is ignored: the full price is charged.
       const price = discounted(picked.price, body.code);
       const servicePolicy = policyOf(def);
@@ -466,7 +479,7 @@ export function startFakeApi({
       // The slot the booking holds (a stay's check-in time differs from it); not part of the answer.
       Object.defineProperty(booking, "slotStart", { value: body.startTime, enumerable: false });
       Object.defineProperty(booking, "slotNights", { value: picked.nights ?? 0, enumerable: false });
-      Object.defineProperty(booking, "clientEmail", { value: customer.email.toLowerCase(), enumerable: false });
+      Object.defineProperty(booking, "ownerID", { value: customer.id, enumerable: false });
       bookings.set(accessToken, booking);
       return send(200, booking);
     }
@@ -475,9 +488,9 @@ export function startFakeApi({
       if (!needKey()) return;
       if (m[1] !== companyId) return fail(403, "client_key_company_mismatch", "Another company");
       if (!clientLogin) return fail(403, "plugin_not_enabled", "Plugin is not enabled");
-      const email = String(body?.email ?? "");
+      const email = String(body?.email ?? "").trim();
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail(400, "invalid_email", "Invalid email");
-      const key = email.toLowerCase();
+      const key = normal(email);
       if (m[2] === "request") {
         const last = codes.get(key);
         // One code per email per minute, as the real limits say.
@@ -496,24 +509,23 @@ export function startFakeApi({
         return fail(401, "invalid_code", "Invalid code");
       }
       codes.delete(key);
-      clientFor(email, body);
-      return send(200, newPair(key));
+      return send(200, newPair(signInClient(email, body).id));
     }
     if (req.method === "POST" && (p === "/client/auth/refresh" || p === "/client/auth/logout")) {
       const refresh = /^Bearer (.+)$/.exec(bearer ?? "")?.[1];
       const access = refresh && refreshes.get(refresh);
       if (key || !access) return fail(401, "unauthorized", "Unknown refresh token");
-      const email = sessions.get(access);
+      const clientId = sessions.get(access);
       refreshes.delete(refresh);
       sessions.delete(access);
       if (p === "/client/auth/logout") return send(204);
-      return send(200, newPair(email));
+      return send(200, newPair(clientId));
     }
     if (p.startsWith("/client/") && !p.startsWith("/client/companies/") && !p.startsWith("/client/codes/") && p !== "/client/bookings/bulk" && !(req.method === "POST" && p === "/client/bookings")) {
-      const email = needToken();
-      if (!email) return;
-      const customer = clients.get(email);
-      const mine = [...bookings.values()].filter((b) => b.clientEmail === email);
+      const clientId = needToken();
+      if (!clientId) return;
+      const customer = clientById(clientId);
+      const mine = [...bookings.values()].filter((b) => b.ownerID === clientId);
       // As the real list does: the booking without its manage token or payment link.
       const asListed = ({ accessToken: _t, paymentURL: _u, confirmAt: _c, ...b }) => b;
       const settle = (b) => {

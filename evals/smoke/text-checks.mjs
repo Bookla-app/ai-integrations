@@ -63,3 +63,19 @@ export function serviceNameIn(text, names) {
     .sort((a, b) => b.length - a.length)
     .find((name) => new RegExp(`(^|[^\\p{L}\\p{N}])${escape(squash(name))}($|[^\\p{L}\\p{N}])`, "u").test(t));
 }
+
+/**
+ * The service a services page's item is: the one name the item's text, or one of its lines, is
+ * exactly (runs of spaces read as one). Undefined when no line is a name, or when lines name two
+ * services. So "Smoke test massage for two" is no service, and a description that mentions another
+ * service on a line of its own words does not change which one the item is.
+ * @param {string} text The item's words, one line per text node.
+ * @param {string[]} names
+ * @returns {string | undefined}
+ */
+export function serviceNamedBy(text, names) {
+  const squash = (s) => s.replace(/\s+/g, " ").trim();
+  const lines = new Set([squash(text), ...text.split("\n").map(squash)]);
+  const found = [...new Set(names)].filter((name) => lines.has(squash(name)));
+  return found.length === 1 ? found[0] : undefined;
+}

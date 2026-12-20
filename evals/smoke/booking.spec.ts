@@ -25,6 +25,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { createBooklaClient, formatMoney } from "../../shared/assets/bookla-client.js";
 import { FAKE_CODE, FAKE_SERVICES } from "./fake-api.mjs";
 import { lengthOrder, msOf, readLength, type LengthOption } from "./lengths.mjs";
+import { expectAccessible } from "./page-checks";
 import { smokeEnv, smokeService } from "./smoke-env.mjs";
 import { localTime, NOT_COMPLETED, PROCESSING, saysConfirmed, showsHourIn } from "./text-checks.mjs";
 
@@ -539,13 +540,23 @@ async function returnStates(page: Page, outcome: Outcome, created: Json): Promis
   if (outcome === "late") {
     // Paid, but the provider tells Bookla only much later: after its checks (up to about 30 s) the
     // success page must say the payment is still being processed, never confirmed or failed.
+    const reads: number[] = [];
+    page.on("request", (r) => {
+      if (r.method() === "GET" && /\/bookings\/access\//.test(new URL(r.url()).pathname)) reads.push(Date.now());
+    });
+    const landed = Date.now();
     await page.getByTestId("fake-pay-late").click();
+    const stillProcessing = async () => {
+      const text = await statusText();
+      return PROCESSING.test(text) && !NOT_COMPLETED.test(text) && !(await pageSaysConfirmed());
+    };
+    await expect.poll(stillProcessing, { timeout: 50_000, message: "the success page says the payment is still being processed (data-testid=status)" }).toBe(true);
+    // The page may say so while it is still checking: wait until its checks are over (35 s after
+    // landing, or 10 s with no read of the booking), then it must still say so.
     await expect
-      .poll(async () => {
-        const text = await statusText();
-        return PROCESSING.test(text) && !NOT_COMPLETED.test(text) && !(await pageSaysConfirmed());
-      }, { timeout: 50_000, message: "the success page says the payment is still being processed (data-testid=status)" })
+      .poll(() => Date.now() - landed >= 35_000 || Date.now() - (reads.at(-1) ?? landed) >= 10_000, { timeout: 50_000, intervals: [500] })
       .toBe(true);
+    expect(await stillProcessing(), `once its checks are over, the success page still says the payment is being processed ("${await statusText()}")`).toBe(true);
     expect((await api.guestBooking.get(created.accessToken)).status).toBe("pending");
     return false;
   }
@@ -554,13 +565,23 @@ async function returnStates(page: Page, outcome: Outcome, created: Json): Promis
     await page.getByTestId("fake-decline").click();
     await expect(tryAgain, "the failure page offers Try again while the booking can still be paid (data-testid=try-again)").toBeVisible({ timeout: 20_000 });
     expect(await pageSaysConfirmed(), "the failure page does not say confirmed").toBe(false);
+    // "Try again" goes back to the same payment page; then the customer comes back to the failure page.
+    const failurePage = page.url();
+    const paymentURL = new URL(created.paymentURL);
+    await tryAgain.click();
+    await page.waitForURL((url) => url.origin === paymentURL.origin && url.pathname === paymentURL.pathname, { timeout: 20_000 });
+    await page.goto(failurePage);
     // The deadline passes: Bookla releases the time and the booking is failed.
     const expired = await fetch(`${fakeBase}/__fake/bookings/${created.id}/expire`, { method: "POST" });
     expect(expired.status).toBe(200);
-    await page.reload();
-    await expect
-      .poll(async () => NOT_COMPLETED.test(await statusText()), { timeout: 20_000, message: "after the deadline, the page says the booking was not completed (data-testid=status)" })
-      .toBe(true);
+    // A page still checking may see the deadline itself, and may then forget the booking, so that a
+    // reload finds nothing: either it says so on its own, or a reload shows it.
+    const saysNotCompleted = async () => NOT_COMPLETED.test(await statusText());
+    const onItsOwn = await expect.poll(saysNotCompleted, { timeout: 8_000 }).toBe(true).then(() => true, () => false);
+    if (!onItsOwn) {
+      await page.reload();
+      await expect.poll(saysNotCompleted, { timeout: 20_000, message: "after the deadline, the page says the booking was not completed (data-testid=status)" }).toBe(true);
+    }
     await expect(page.getByTestId("try-again").filter({ visible: true }), "no Try again once the booking is failed").toHaveCount(0);
     expect(await pageSaysConfirmed(), "the page does not say confirmed once the booking is failed").toBe(false);
     expect((await api.guestBooking.get(created.accessToken)).status).toBe("failed");
@@ -610,6 +631,8 @@ for (const kase of cases) {
       await expect.poll(async () => samePrice((await price.textContent()) ?? "", codePrice!, currency), "the shown price is the code check's").toBe(true);
     }
     const priceShown = (await shown(page, "price").isVisible()) ? await shown(page, "price").textContent() : null;
+    // A website's booking form passes the same checks as its pages (fields with labels, no sideways scroll).
+    if (env.website) await expectAccessible(page, "the booking form");
 
     const confirmation = page.getByTestId("confirmation").filter({ visible: true }).first();
     const book = shown(page, "book");

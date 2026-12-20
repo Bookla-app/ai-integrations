@@ -58,7 +58,7 @@ All of them can book. Sign-in adds the customer's routes (`client-area.md`, `mem
 }
 ```
 
-- The customer is found by email, ignoring case. A customer who booked as a guest with `Jane@Example.com` sees those bookings after signing in. A new email creates a new customer.
+- Sign-in finds the customer by email, ignoring case, and when several of the business's customer records have that email, it picks the oldest. Guest checkout, though, matches the email exactly: a guest booking typed `Jane@Example.com` by someone first known as `jane@example.com` makes a second, newer record, and those bookings do not show after sign-in. A guest booking with the email written as before shows. A new email creates a new customer.
 - `bookla.auth.verifyCode()` stores the pair (see "Keeping the tokens").
 
 ### Errors

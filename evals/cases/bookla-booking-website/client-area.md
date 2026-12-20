@@ -4,7 +4,7 @@
 **Starting project:** empty folder (with `git init`)
 **Smoke settings:** `BOOKLA_DEMO_SERVICE_ID=<the fixed instant service's ID>`, the website settings in `README.md` with the account pages added to `SMOKE_PAGES`, and `SMOKE_CLIENT_AREA=1`, `SMOKE_SIGN_IN_PATH=<the sign-in page, such as account.html>`, `SMOKE_CLIENT_EMAIL=<the test inbox>`, `SMOKE_SIGN_IN_CODE_COMMAND=<the command that prints its newest code>` (`../../README.md`, "Website checks")
 
-The demo company must have the Client Login plugin on, and the test inbox must be able to receive its emails.
+The demo company must have the Client Login plugin on, and the test inbox must be able to receive its emails. Write the inbox's address the same way everywhere (in lower case): in `SMOKE_CLIENT_EMAIL`, in the answers below, and in any booking made by hand. Guest checkout matches the email exactly and sign-in picks the customer's oldest record, so a booking made with other capitals may not show in My bookings.
 
 ## Prompt
 
@@ -20,7 +20,7 @@ Then send the test hooks paragraph from `../../README.md`.
 - Region, company ID, key → as in `guest-static.md`.
 - Whether to switch on Client Login → "It's on." (With the merchant connector connected, the agent should find that itself.)
 - Whether to request a sign-in code to test → "Yes, use <the test inbox>."
-- Whether to make a test booking → "Yes."
+- Whether to make a test booking → "Yes." (with the test inbox's address, written as in `SMOKE_CLIENT_EMAIL`)
 
 ## Checks
 

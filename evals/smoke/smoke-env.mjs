@@ -22,6 +22,11 @@ import { FAKE_API_KEY, FAKE_COMPANY_ID } from "./fake-api.mjs";
  * @property {boolean} servesSite False when SMOKE_SITE_URL points at a site started elsewhere.
  * @property {string} bookPath Where the booking test starts: the page with the booking flow.
  * @property {string} servicesPath The page that lists the services.
+ * @property {boolean} website Run the website checks: the pages at phone and desktop width, and the
+ *   accessibility check on the booking form. Always on the hand-written site; on a generated one,
+ *   when SMOKE_WEBSITE=1, SMOKE_SERVICES_PATH or SMOKE_PAGES asks for them.
+ * @property {boolean} servicesCheck Check the services page. As `website`, except on the hand-written
+ *   site with BOOKLA_DEMO_SERVICE_ID, whose page then lists only that service.
  * @property {string[]} pages The pages checked at phone and desktop width.
  * @property {boolean} clientArea The site has a client area: run the sign-in test.
  * @property {string} signInPath The client area's sign-in page.
@@ -50,6 +55,8 @@ export function smokeEnv(env = process.env) {
   const sitePort = Number(env.SMOKE_SITE_PORT || 4173);
   const generated = Boolean(env.SMOKE_SITE_DIR || env.SMOKE_SITE_URL);
   const fakePort = Number(env.SMOKE_FAKE_API_PORT || 4174);
+  // A booking-flow site (one page) runs the booking test alone; a website asks for its checks.
+  const askedWebsite = env.SMOKE_WEBSITE === "1" || Boolean(env.SMOKE_SERVICES_PATH || env.SMOKE_PAGES);
   return {
     live,
     region,
@@ -68,6 +75,8 @@ export function smokeEnv(env = process.env) {
     servesSite: !env.SMOKE_SITE_URL,
     bookPath: env.SMOKE_BOOK_PATH || "./",
     servicesPath: env.SMOKE_SERVICES_PATH || "./",
+    website: generated ? askedWebsite : true,
+    servicesCheck: generated ? askedWebsite : askedWebsite || !env.BOOKLA_DEMO_SERVICE_ID,
     pages: paths(env.SMOKE_PAGES).length ? paths(env.SMOKE_PAGES) : generated ? ["./"] : BUILT_IN_PAGES,
     // The hand-written site has a client area; offline it is always tested.
     clientArea: generated || live ? env.SMOKE_CLIENT_AREA === "1" : true,
@@ -89,4 +98,18 @@ export function smokeService(services, serviceId) {
   return services.find((s) =>
     serviceId ? s.id === serviceId : s.type === "fixed" && s.settings?.bookingPolicy === "instant",
   );
+}
+
+/**
+ * The service the client-area test books as a guest: BOOKLA_DEMO_SERVICE_ID when it is a fixed
+ * service, otherwise the first fixed service with the instant policy, otherwise the first fixed one.
+ * Any other type would need the booking test's choices (a length, tickets, nights).
+ * @template {{ id: string, type: string, settings?: { bookingPolicy?: string } }} S
+ * @param {S[]} services
+ * @param {string} [serviceId]
+ * @returns {S | undefined}
+ */
+export function clientAreaService(services, serviceId) {
+  const fixed = services.filter((s) => s.type === "fixed");
+  return fixed.find((s) => s.id === serviceId) ?? fixed.find((s) => s.settings?.bookingPolicy === "instant") ?? fixed[0];
 }

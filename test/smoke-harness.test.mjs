@@ -9,7 +9,7 @@ import { after, before, test } from "node:test";
 import { FAKE_API_KEY, FAKE_CODE, FAKE_COMPANY_ID, FAKE_SERVICES, startFakeApi } from "../evals/smoke/fake-api.mjs";
 import { bookAndCancel } from "../evals/smoke/live-client.mjs";
 import { BUILT_IN_SITE, createSiteServer } from "../evals/smoke/serve.mjs";
-import { smokeEnv, smokeService } from "../evals/smoke/smoke-env.mjs";
+import { clientAreaService, smokeEnv, smokeService } from "../evals/smoke/smoke-env.mjs";
 import { cancelConfirmText } from "../evals/smoke/site/cancel-text.js";
 import { formatMoney } from "../shared/assets/bookla-client.js";
 
@@ -516,7 +516,7 @@ test("sign-in: a code signs the customer in, wrong and malformed codes are refus
   }
 });
 
-test("customer routes: a guest booking with the same email (any case) is the customer's; cancel, profile, refresh and sign-out", async () => {
+test("customer routes: a guest booking with the email of the customer's record is theirs; cancel, profile, refresh and sign-out", async () => {
   const fake = await startFakeApi();
   try {
     const s = FAKE_SERVICES.fixed;
@@ -559,4 +559,92 @@ test("customer routes: a guest booking with the same email (any case) is the cus
   } finally {
     await fake.close();
   }
+});
+
+test("customer records: guest checkout matches the email exactly, sign-in picks the oldest record, and a customer sees only their own bookings", async () => {
+  const fake = await startFakeApi();
+  try {
+    const s = FAKE_SERVICES.fixed;
+    const slots = Object.values((await timesOf(fake, s, {})).body.times)[0];
+    // The first record is "jane@example.com". The same person typing capitals later makes a second.
+    const first = (await book(fake, s, { startTime: slots[0].startTime, spots: 1, client: { email: "jane@example.com" } })).body;
+    const capitals = (await book(fake, s, { startTime: slots[1].startTime, spots: 1, client: { email: "Jane@Example.com" } })).body;
+    const tokens = await signIn(fake, " JANE@example.com ");
+    const list = await asCustomer(fake, "/client/bookings", tokens.accessToken);
+    assert.deepEqual(list.body.bookings.map((b) => b.id), [first.id]);
+    assert.equal((await asCustomer(fake, "/client/profile", tokens.accessToken)).body.email, "jane@example.com");
+
+    // Another customer's booking: not found on the customer's routes.
+    const other = await signIn(fake, "someone@example.com");
+    assert.equal((await asCustomer(fake, `/client/bookings/${first.id}`, other.accessToken)).status, 500);
+    assert.equal((await asCustomer(fake, `/client/bookings/${first.id}/cancel`, other.accessToken, { method: "POST", body: "{}" })).status, 404);
+    assert.equal((await asCustomer(fake, "/client/bookings", other.accessToken)).body.total, 0);
+    for (const b of [first, capitals]) await fetch(`${fake.url}/public/companies/${FAKE_COMPANY_ID}/bookings/access/${encodeURIComponent(b.accessToken)}/cancel`, { method: "POST", body: "{}" });
+  } finally {
+    await fake.close();
+  }
+});
+
+test("sign-in: five wrong codes end the code, so the right one is refused after them", async () => {
+  const fake = await startFakeApi();
+  try {
+    const base = `/companies/${FAKE_COMPANY_ID}/plugins/clientlogin/client/otp`;
+    await post(fake, `${base}/request`, { email: "five@example.com" });
+    const { code } = await fetch(`${fake.url.replace(/\/api\/v1$/, "")}/__fake/sign-in-code?email=five%40example.com`).then((r) => r.json());
+    const wrong = code === "000000" ? "000001" : "000000";
+    for (let i = 0; i < 5; i++) assert.equal((await post(fake, `${base}/verify`, { email: "five@example.com", code: wrong })).status, 401);
+    assert.equal((await post(fake, `${base}/verify`, { email: "five@example.com", code })).status, 401);
+  } finally {
+    await fake.close();
+  }
+});
+
+test("code check: a signed-in customer checks a code with the access token alone", async () => {
+  const fake = await startFakeApi();
+  try {
+    const s = FAKE_SERVICES.fixed;
+    const slot = Object.entries((await timesOf(fake, s, {})).body.times)[0];
+    const request = JSON.stringify({ companyID: FAKE_COMPANY_ID, serviceID: s.id, resourceID: slot[0], startTime: slot[1][0].startTime, spots: 1 });
+    const tokens = await signIn(fake, "coder@example.com");
+    const withToken = await fetch(`${fake.url}/client/codes/SMOKE10/validate`, { method: "POST", headers: { Authorization: `Bearer ${tokens.accessToken}`, "Content-Type": "application/json" }, body: request });
+    assert.equal(withToken.status, 200);
+    assert.equal((await withToken.json()).canApply, true);
+    const both = await fetch(`${fake.url}/client/codes/SMOKE10/validate`, { method: "POST", headers: { ...json, Authorization: `Bearer ${tokens.accessToken}` }, body: request });
+    assert.equal(both.status, 400);
+    const unknown = await fetch(`${fake.url}/client/codes/SMOKE10/validate`, { method: "POST", headers: { Authorization: "Bearer not-a-token", "Content-Type": "application/json" }, body: request });
+    assert.equal(unknown.status, 401);
+  } finally {
+    await fake.close();
+  }
+});
+
+test("smokeEnv: the website checks run on the hand-written site, and on a generated one only when asked", () => {
+  const builtIn = smokeEnv({});
+  assert.deepEqual([builtIn.website, builtIn.servicesCheck, builtIn.clientArea], [true, true, true]);
+  assert.deepEqual(builtIn.pages, ["./", "manage.html", "success.html", "account.html"]);
+  // The hand-written page lists only BOOKLA_DEMO_SERVICE_ID's service: no services check then.
+  const one = smokeEnv({ BOOKLA_DEMO_SERVICE_ID: FAKE_SERVICES.flexible.id });
+  assert.deepEqual([one.website, one.servicesCheck], [true, false]);
+  // A booking-flow site (bookla-booking-flow): the booking test alone, as before.
+  const flow = smokeEnv({ SMOKE_SITE_DIR: "/tmp/site", BOOKLA_DEMO_SERVICE_ID: FAKE_SERVICES.fixed.id });
+  assert.deepEqual([flow.website, flow.servicesCheck, flow.clientArea], [false, false, false]);
+  // A website asks for its checks with its pages, or with SMOKE_WEBSITE=1.
+  const site = smokeEnv({ SMOKE_SITE_DIR: "/tmp/site", SMOKE_SERVICES_PATH: "services.html", SMOKE_PAGES: "/, services.html" });
+  assert.deepEqual([site.website, site.servicesCheck, site.servicesPath, site.pages], [true, true, "services.html", ["/", "services.html"]]);
+  assert.deepEqual([smokeEnv({ SMOKE_SITE_URL: "http://localhost:3000/", SMOKE_WEBSITE: "1" }).website, smokeEnv({ SMOKE_SITE_URL: "http://localhost:3000/", SMOKE_WEBSITE: "1" }).pages], [true, ["./"]]);
+  const area = smokeEnv({ SMOKE_SITE_DIR: "/tmp/site", SMOKE_CLIENT_AREA: "1", SMOKE_SIGN_IN_PATH: "login" });
+  assert.deepEqual([area.clientArea, area.signInPath, area.website], [true, "login", false]);
+});
+
+test("clientAreaService: the given fixed service, else the first fixed instant one, else the first fixed one", () => {
+  const services = [
+    { id: "f", type: "flexible", settings: { bookingPolicy: "instant" } },
+    { id: "p", type: "fixed", settings: { bookingPolicy: "prepayment" } },
+    { id: "i", type: "fixed", settings: { bookingPolicy: "instant" } },
+  ];
+  assert.equal(clientAreaService(services, "p")?.id, "p");
+  assert.equal(clientAreaService(services, "f")?.id, "i");
+  assert.equal(clientAreaService(services, undefined)?.id, "i");
+  assert.equal(clientAreaService(services.slice(0, 2), "f")?.id, "p");
+  assert.equal(clientAreaService(services.slice(0, 1), undefined), undefined);
 });

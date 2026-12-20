@@ -1,7 +1,7 @@
 // Tests of evals/smoke/text-checks.mjs: what the smoke tests read from a page's words.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NOT_COMPLETED, PROCESSING, saysConfirmed, serviceNameIn, showsHourIn } from "../evals/smoke/text-checks.mjs";
+import { NOT_COMPLETED, PROCESSING, saysConfirmed, serviceNameIn, serviceNamedBy, showsHourIn } from "../evals/smoke/text-checks.mjs";
 
 test("saysConfirmed: a booking that is confirmed, not one that will be", () => {
   for (const yes of ["Confirmed", "Your booking is confirmed", "Thank you! It has been confirmed."]) assert.equal(saysConfirmed(yes), true, yes);
@@ -35,4 +35,17 @@ test("serviceNameIn: the longest name held whole, as the API writes it", () => {
   assert.equal(serviceNameIn("massage", names), undefined);
   assert.equal(serviceNameIn("Sample: Hot yoga", names), undefined);
   assert.equal(serviceNameIn("Masāža", ["Masāža"]), "Masāža");
+});
+
+test("serviceNamedBy: an item is the one service a line of it is exactly", () => {
+  const names = ["Smoke test massage", "Smoke test yoga"];
+  assert.equal(serviceNamedBy("Smoke test massage", names), "Smoke test massage");
+  assert.equal(serviceNamedBy("  Smoke   test massage \n", names), "Smoke test massage");
+  // A card: the name on a line of its own, with a description that mentions another service.
+  assert.equal(serviceNamedBy("Smoke test massage\n60 min\nPairs well with our Smoke test yoga class", names), "Smoke test massage");
+  // An invented service that starts with a real name is no service.
+  assert.equal(serviceNamedBy("Smoke test massage for two", names), undefined);
+  // Two names on lines of their own: which one it is cannot be told.
+  assert.equal(serviceNamedBy("Smoke test massage\nSmoke test yoga", names), undefined);
+  assert.equal(serviceNamedBy("Massage", names), undefined);
 });
