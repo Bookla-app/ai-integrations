@@ -25,8 +25,8 @@ Bookings, memberships and gift cards have their own references: `bookings.md`, `
 | Section | Data | Actions |
 |---|---|---|
 | Header | Profile: name and email | Sign out |
-| Upcoming bookings | `bookla.bookings.list()`, `startTime` in the future, not cancelled | Reschedule, cancel (`bookings.md`) |
-| Past bookings | The same list, `startTime` in the past | Book again (go to the service) |
+| Upcoming bookings | `bookla.bookings.list()`, `startTime` in the future, and not `cancelled`, `rejected` or `failed` | Reschedule, cancel (`bookings.md`) |
+| Past and cancelled | The rest of the same list: `startTime` in the past, or cancelled, declined or failed | Book again (go to the service) |
 | Memberships | `bookla.memberships.myPurchases()` | Renew, manage a recurring one (`memberships.md`) |
 | Gift cards | `bookla.giftCards.myPurchases()` | Show the code and balance (`gift-cards.md`) |
 | Payments and refunds | `bookla.account.payments()`, `bookla.account.refunds()` | None: read-only |

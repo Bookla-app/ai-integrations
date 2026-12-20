@@ -20,7 +20,23 @@ import { FAKE_API_KEY, FAKE_COMPANY_ID } from "./fake-api.mjs";
  * @property {number} fakePort
  * @property {string} siteUrl The site under test.
  * @property {boolean} servesSite False when SMOKE_SITE_URL points at a site started elsewhere.
+ * @property {string} bookPath Where the booking test starts: the page with the booking flow.
+ * @property {string} servicesPath The page that lists the services.
+ * @property {string[]} pages The pages checked at phone and desktop width.
+ * @property {boolean} clientArea The site has a client area: run the sign-in test.
+ * @property {string} signInPath The client area's sign-in page.
+ * @property {string} [signInCodeCommand] Live: a command that prints the sign-in code emailed to SMOKE_SIGN_IN_EMAIL.
  */
+
+/** The hand-written site's pages, checked at phone and desktop width. */
+export const BUILT_IN_PAGES = ["./", "manage.html", "success.html", "account.html"];
+
+/**
+ * A comma-separated list of paths, without blanks.
+ * @param {string | undefined} list
+ * @returns {string[]}
+ */
+const paths = (list) => String(list ?? "").split(",").map((p) => p.trim()).filter(Boolean);
 
 /**
  * @param {Record<string, string | undefined>} [env]
@@ -32,6 +48,7 @@ export function smokeEnv(env = process.env) {
   if (region !== "eu" && region !== "us") throw new Error('BOOKLA_DEMO_REGION must be "eu" or "us"');
   if (live && !env.BOOKLA_DEMO_COMPANY_ID) throw new Error("BOOKLA_DEMO_COMPANY_ID is required with BOOKLA_DEMO_API_KEY");
   const sitePort = Number(env.SMOKE_SITE_PORT || 4173);
+  const generated = Boolean(env.SMOKE_SITE_DIR || env.SMOKE_SITE_URL);
   const fakePort = Number(env.SMOKE_FAKE_API_PORT || 4174);
   return {
     live,
@@ -43,12 +60,19 @@ export function smokeEnv(env = process.env) {
     expectPayment: env.SMOKE_EXPECT_PAYMENT === "1",
     code: env.SMOKE_CODE || undefined,
     badCode: env.SMOKE_BAD_CODE || "NO-SUCH-CODE-4821",
-    generated: Boolean(env.SMOKE_SITE_DIR || env.SMOKE_SITE_URL),
+    generated,
     email: env.SMOKE_CLIENT_EMAIL || "smoke-test@example.com",
     sitePort,
     fakePort,
     siteUrl: env.SMOKE_SITE_URL || `http://127.0.0.1:${sitePort}/`,
     servesSite: !env.SMOKE_SITE_URL,
+    bookPath: env.SMOKE_BOOK_PATH || "./",
+    servicesPath: env.SMOKE_SERVICES_PATH || "./",
+    pages: paths(env.SMOKE_PAGES).length ? paths(env.SMOKE_PAGES) : generated ? ["./"] : BUILT_IN_PAGES,
+    // The hand-written site has a client area; offline it is always tested.
+    clientArea: generated || live ? env.SMOKE_CLIENT_AREA === "1" : true,
+    signInPath: env.SMOKE_SIGN_IN_PATH || "account.html",
+    signInCodeCommand: env.SMOKE_SIGN_IN_CODE_COMMAND || undefined,
   };
 }
 

@@ -353,7 +353,7 @@ export const BOOKLA_CLIENT_VERSION = "0.1.0";
  * @property {number} price The booking price with the code, in hundredths of the currency unit.
  * @property {string} [clientID] The customer the code belongs to; the nil UUID (all zeros) when it has no owner and on every canApply false.
  * @property {string} [clientEmail]
- * @property {string} [pluginNameSpace] Which kind of code it is, for example `discounts`, `giftcards` or `subscription`.
+ * @property {string} [pluginNameSpace] Which kind of code it is, `promocodes`, `giftcards` or `subscription` (a membership); empty when the code cannot be used.
  * @property {unknown} [pluginResponse]
  */
 /**
@@ -967,7 +967,8 @@ export function createBooklaClient(options) {
                         await writeTokens(null);
                         return null;
                     }
-                    return parseResponse(res);
+                    await parseResponse(res); // throws: the answer is not ok
+                    return null;
                 }
                 // An answer that is not a token pair (a proxy's HTML page, an empty object) is an error, and the
                 // stored pair is kept: storing it would sign the customer out without saying so.
@@ -989,7 +990,7 @@ export function createBooklaClient(options) {
     }
     /**
      * Calls one route by its method name.
-     * @template [T=any]
+     * @template [T=unknown]
      * @param {EndpointName} name The method name, a key of ENDPOINTS.
      * @param {CallParams} [params] Path values, query and body.
      * @returns {Promise<T>} The parsed JSON answer; undefined for 204.
@@ -1576,7 +1577,7 @@ function queryFromParams(params) {
 }
 /**
  * Reads a response: JSON on success, a BooklaError otherwise.
- * @template [T=any]
+ * @template [T=unknown]
  * @param {Response} res The response.
  * @returns {Promise<T>} The parsed body; undefined for 204 or an empty body.
  */

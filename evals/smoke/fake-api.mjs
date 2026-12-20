@@ -24,14 +24,24 @@
 // Like the real API without the business's Booking Rules plugin, it answers reschedulingAllowed
 // and cancellationAllowed false by default, and the guest cancel still works.
 //
+// Customer sign-in, as with the Client Login plugin on: an emailed 6-digit code (no email is sent;
+// GET /__fake/sign-in-code?email= gives the test the code), the token pair, refresh and sign-out,
+// and the signed-in routes: my bookings, one booking, cancel, profile, payments and refunds. A
+// customer is found by email, ignoring case, so a guest booking made with the same email is the
+// signed-in customer's too. The customer routes take only the access token: the key alone is a 401.
+//
 //   node fake-api.mjs        listens on SMOKE_FAKE_API_PORT (default 4174)
 //   SMOKE_FAKE_BOOKING_RULES=1   answer the flags as with the Booking Rules plugin on
 //   SMOKE_FAKE_POLICY=confirmation   the fixed service needs the business's confirmation: bookings stay pending
-//   SMOKE_FAKE_RETURN_URL        where the fake checkout sends the customer back, with ?result=success
-//                                or ?result=cancelled (default http://127.0.0.1:4173/success.html)
+//   SMOKE_FAKE_RETURN_URL        where the fake checkout sends the customer back after paying, with
+//                                ?result=success (default http://127.0.0.1:4173/success.html)
+//   SMOKE_FAKE_FAILED_URL        after a declined payment (default: the return URL with ?result=failed)
+//   SMOKE_FAKE_CANCEL_URL        after leaving the payment page (default: the return URL with ?result=cancelled)
+//   SMOKE_FAKE_CLIENT_LOGIN=0    the Client Login plugin is off: sign-in answers 403 plugin_not_enabled
 //
 // GET /__fake/bookings lists the bookings it holds ({ id, startTime, status }, no tokens), so the
-// smoke test can check that it left nothing uncancelled.
+// smoke test can check that it left nothing uncancelled. POST /__fake/bookings/{id}/expire makes a
+// pending booking failed, as the real API does when its payment deadline passes.
 
 import { randomBytes, randomUUID } from "node:crypto";
 import http from "node:http";
@@ -99,7 +109,7 @@ const VOLUME_TICKETS = 3;
 
 /**
  * Starts the fake API.
- * @param {{ port?: number, apiKey?: string, companyId?: string, bookingRules?: boolean, policy?: "instant" | "confirmation", returnUrl?: string }} [options]
+ * @param {{ port?: number, apiKey?: string, companyId?: string, bookingRules?: boolean, policy?: "instant" | "confirmation", returnUrl?: string, failedUrl?: string, cancelUrl?: string, clientLogin?: boolean }} [options]
  * @returns {Promise<{ url: string, close: () => Promise<void>, requests: object[], bookings: Map<string, object> }>}
  */
 export function startFakeApi({
@@ -109,8 +119,30 @@ export function startFakeApi({
   bookingRules = false,
   policy = "instant",
   returnUrl = "http://127.0.0.1:4173/success.html",
+  failedUrl,
+  cancelUrl,
+  clientLogin = true,
 } = {}) {
   const bookings = new Map(); // accessToken -> booking
+  const clients = new Map(); // lower-case email -> { id, email, firstName, lastName, createdAt }
+  const codes = new Map(); // lower-case email -> { code, expiresAt, sentAt, tries }
+  const sessions = new Map(); // access token -> lower-case email
+  const refreshes = new Map(); // refresh token -> access token
+  /** Finds the customer by email, ignoring case, or makes one, as the real API does. */
+  const clientFor = (email, names = {}) => {
+    const key = String(email).toLowerCase();
+    if (!clients.has(key)) {
+      clients.set(key, { id: randomUUID(), email, firstName: names.firstName ?? "", lastName: names.lastName ?? "", createdAt: new Date().toISOString() });
+    }
+    return clients.get(key);
+  };
+  const newPair = (email) => {
+    const accessToken = randomBytes(32).toString("base64url");
+    const refreshToken = randomBytes(32).toString("base64url");
+    sessions.set(accessToken, email);
+    refreshes.set(refreshToken, accessToken);
+    return { accessToken, refreshToken, expiresIn: 86400, expiresAt: iso(Date.now() + 86400_000) };
+  };
   const requests = [];
   const policyOf = (def) => def.policy ?? (def.id === FAKE_SERVICES.fixed.id ? policy : "instant");
 
@@ -212,9 +244,11 @@ export function startFakeApi({
     if (req.method === "GET" && url.pathname === "/__fake/bookings") {
       return send(200, [...bookings.values()].map(({ id, startTime, status }) => ({ id, startTime, status })));
     }
-    // The fake checkout: a page that pays (the booking becomes confirmed) or leaves without paying.
+    // The fake checkout: a page that pays (the booking becomes confirmed), pays but is confirmed only
+    // much later (the provider is slow), declines the card, or leaves without paying. Declined and
+    // left, the booking stays pending until its deadline, as with a real provider.
     let pay;
-    if (req.method === "GET" && (pay = /^\/__fake\/pay\/([^/]+)(\/paid|\/cancel)?$/.exec(url.pathname))) {
+    if (req.method === "GET" && (pay = /^\/__fake\/pay\/([^/]+)(\/paid|\/late|\/declined|\/cancel)?$/.exec(url.pathname))) {
       const booking = [...bookings.values()].find((b) => b.id === pay[1]);
       if (!booking) return fail(404, "not_found");
       if (!pay[2]) {
@@ -222,16 +256,35 @@ export function startFakeApi({
         res.end(
           `<!doctype html><title>Fake checkout</title><h1>Pay ${(booking.price / 100).toFixed(2)} EUR</h1>` +
             `<a data-testid="fake-pay" href="/__fake/pay/${booking.id}/paid">Pay</a> ` +
+            `<a data-testid="fake-pay-late" href="/__fake/pay/${booking.id}/late">Pay (confirmed late)</a> ` +
+            `<a data-testid="fake-decline" href="/__fake/pay/${booking.id}/declined">Card declined</a> ` +
             `<a data-testid="fake-leave" href="/__fake/pay/${booking.id}/cancel">Cancel payment</a>`,
         );
         return;
       }
       // Like the real API, the booking stays pending for a moment until the provider tells Bookla.
       if (pay[2] === "/paid" && booking.status === "pending") booking.confirmAt = Date.now() + 2500;
-      const back = new URL(returnUrl);
-      back.searchParams.set("result", pay[2] === "/paid" ? "success" : "cancelled");
+      if (pay[2] === "/late" && booking.status === "pending") booking.confirmAt = Date.now() + 10 * 60_000;
+      const outcome = { "/paid": "success", "/late": "success", "/declined": "failed", "/cancel": "cancelled" }[pay[2]];
+      const own = { failed: failedUrl, cancelled: cancelUrl }[outcome];
+      const back = new URL(own ?? returnUrl);
+      if (!own) back.searchParams.set("result", outcome);
       res.writeHead(302, { Location: back.toString() }).end();
       return;
+    }
+    let expire;
+    if (req.method === "POST" && (expire = /^\/__fake\/bookings\/([^/]+)\/expire$/.exec(url.pathname))) {
+      const booking = [...bookings.values()].find((b) => b.id === expire[1]);
+      if (!booking) return fail(404, "not_found");
+      if (booking.status === "pending") {
+        booking.status = "failed";
+        delete booking.confirmAt;
+      }
+      return send(200, { id: booking.id, status: booking.status });
+    }
+    if (req.method === "GET" && url.pathname === "/__fake/sign-in-code") {
+      const sent = codes.get(String(url.searchParams.get("email") ?? "").toLowerCase());
+      return sent ? send(200, { code: sent.code }) : fail(404, "no_code", "No code was requested for this email");
     }
 
     let body;
@@ -254,6 +307,13 @@ export function startFakeApi({
       if (bearer) return fail(401, "unauthorized", "This route takes the website key"), false;
       if (key !== apiKey) return fail(401, "unauthorized", "Unknown API key"), false;
       return true;
+    };
+    /** The signed-in customer's lower-case email, from a known access token; or sends 401. */
+    const needToken = () => {
+      const token = /^Bearer (.+)$/.exec(bearer ?? "")?.[1];
+      const email = token && sessions.get(token);
+      if (!email) return fail(401, "unauthorized", key ? "Customer routes take the access token, not the key" : "Sign in again"), undefined;
+      return email;
     };
     const noCredential = () => {
       if (key || bearer) return fail(400, "unexpected_credential", "Guest manage routes take no credential"), false;
@@ -359,14 +419,18 @@ export function startFakeApi({
       });
     }
     if (req.method === "POST" && p === "/client/bookings") {
-      if (!needKey()) return;
+      // A guest books with the key and a client; a signed-in customer with the token alone.
+      const signedIn = bearer ? needToken() : undefined;
+      if (bearer && !signedIn) return;
+      if (!bearer && !needKey()) return;
       const checked = check(body);
       if (!checked) return;
       const { def, picked } = checked;
-      const { client } = body;
+      const client = signedIn ? clients.get(signedIn) : body.client;
       if (!client?.email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(client.email)) {
         return fail(400, "client_data_is_required", "Client data is required");
       }
+      const customer = signedIn ? client : clientFor(client.email, client);
       // Like the real API, a code that does not apply is ignored: the full price is charged.
       const price = discounted(picked.price, body.code);
       const servicePolicy = policyOf(def);
@@ -402,8 +466,84 @@ export function startFakeApi({
       // The slot the booking holds (a stay's check-in time differs from it); not part of the answer.
       Object.defineProperty(booking, "slotStart", { value: body.startTime, enumerable: false });
       Object.defineProperty(booking, "slotNights", { value: picked.nights ?? 0, enumerable: false });
+      Object.defineProperty(booking, "clientEmail", { value: customer.email.toLowerCase(), enumerable: false });
       bookings.set(accessToken, booking);
       return send(200, booking);
+    }
+    // Customer sign-in with an emailed code (the Client Login plugin).
+    if (req.method === "POST" && (m = /^\/companies\/([^/]+)\/plugins\/clientlogin\/client\/otp\/(request|verify)$/.exec(p))) {
+      if (!needKey()) return;
+      if (m[1] !== companyId) return fail(403, "client_key_company_mismatch", "Another company");
+      if (!clientLogin) return fail(403, "plugin_not_enabled", "Plugin is not enabled");
+      const email = String(body?.email ?? "");
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail(400, "invalid_email", "Invalid email");
+      const key = email.toLowerCase();
+      if (m[2] === "request") {
+        const last = codes.get(key);
+        // One code per email per minute, as the real limits say.
+        if (last && Date.now() - last.sentAt < 60_000) {
+          res.setHeader("Retry-After", String(Math.ceil((last.sentAt + 60_000 - Date.now()) / 1000)));
+          return fail(429, "too_many_requests", "Too many requests");
+        }
+        codes.set(key, { code: String(Math.floor(Math.random() * 1e6)).padStart(6, "0"), sentAt: Date.now(), expiresAt: Date.now() + 600_000, tries: 0 });
+        return send(202, { sent: true, expiresIn: 600, resendAfter: 60 });
+      }
+      if (!/^\d{6}$/.test(String(body?.code ?? ""))) return fail(400, "invalid_code_format", "The code is 6 digits");
+      const sent = codes.get(key);
+      if (!sent || sent.expiresAt < Date.now() || sent.code !== body.code) {
+        // A code stops working after 5 wrong tries.
+        if (sent && ++sent.tries >= 5) codes.delete(key);
+        return fail(401, "invalid_code", "Invalid code");
+      }
+      codes.delete(key);
+      clientFor(email, body);
+      return send(200, newPair(key));
+    }
+    if (req.method === "POST" && (p === "/client/auth/refresh" || p === "/client/auth/logout")) {
+      const refresh = /^Bearer (.+)$/.exec(bearer ?? "")?.[1];
+      const access = refresh && refreshes.get(refresh);
+      if (key || !access) return fail(401, "unauthorized", "Unknown refresh token");
+      const email = sessions.get(access);
+      refreshes.delete(refresh);
+      sessions.delete(access);
+      if (p === "/client/auth/logout") return send(204);
+      return send(200, newPair(email));
+    }
+    if (p.startsWith("/client/") && !p.startsWith("/client/companies/") && !p.startsWith("/client/codes/") && p !== "/client/bookings/bulk" && !(req.method === "POST" && p === "/client/bookings")) {
+      const email = needToken();
+      if (!email) return;
+      const customer = clients.get(email);
+      const mine = [...bookings.values()].filter((b) => b.clientEmail === email);
+      // As the real list does: the booking without its manage token or payment link.
+      const asListed = ({ accessToken: _t, paymentURL: _u, confirmAt: _c, ...b }) => b;
+      const settle = (b) => {
+        if (b.confirmAt && Date.now() >= b.confirmAt && b.status === "pending") b.status = "confirmed";
+        return b;
+      };
+      if (req.method === "GET" && p === "/client/bookings") {
+        const limit = Number(url.searchParams.get("limit") || 20);
+        const offset = Number(url.searchParams.get("offset") || 0);
+        const all = mine.map(settle).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        return send(200, { total: all.length, limit, offset, bookings: all.slice(offset, offset + limit).map(asListed) });
+      }
+      if ((m = /^\/client\/bookings\/([^/]+)(\/cancel)?$/.exec(p))) {
+        const booking = mine.find((b) => b.id === m[1]);
+        if (req.method === "GET" && !m[2]) return booking ? send(200, asListed(settle(booking))) : fail(500, "internal_error", "Failed to get client booking");
+        if (req.method === "POST" && m[2]) {
+          if (!booking) return fail(404, "booking_not_found", "Booking not found");
+          if (booking.status === "cancelled") return fail(409, "booking_already_cancelled", "Booking already cancelled");
+          booking.status = "cancelled";
+          if (body?.metaData) booking.metaData = { ...booking.metaData, ...body.metaData };
+          return send(200, asListed(booking));
+        }
+      }
+      if (req.method === "GET" && p === "/client/profile") {
+        return send(200, { ...customer, externalUserID: customer.email, state: "active", metaData: {}, updatedAt: customer.createdAt });
+      }
+      // The fake takes no real payments, so a customer has none and no refunds.
+      if (req.method === "GET" && p === "/client/payments") return send(200, { transactions: [], total: 0, limit: 100, offset: 0 });
+      if (req.method === "GET" && p === "/client/refunds") return send(200, { refunds: [] });
+      if (req.method === "GET" && /^\/client\/refunds\/[^/]+$/.test(p)) return fail(404, "refund_not_found", "Refund not found");
     }
     if ((m = /^\/public\/companies\/([^/]+)\/bookings\/access\/([^/]+)(\/cancel)?$/.exec(p))) {
       if (!noCredential()) return;
@@ -460,6 +600,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     bookingRules: process.env.SMOKE_FAKE_BOOKING_RULES === "1",
     policy: process.env.SMOKE_FAKE_POLICY === "confirmation" ? "confirmation" : "instant",
     ...(process.env.SMOKE_FAKE_RETURN_URL ? { returnUrl: process.env.SMOKE_FAKE_RETURN_URL } : {}),
+    ...(process.env.SMOKE_FAKE_FAILED_URL ? { failedUrl: process.env.SMOKE_FAKE_FAILED_URL } : {}),
+    ...(process.env.SMOKE_FAKE_CANCEL_URL ? { cancelUrl: process.env.SMOKE_FAKE_CANCEL_URL } : {}),
+    clientLogin: process.env.SMOKE_FAKE_CLIENT_LOGIN !== "0",
   });
   console.log(`fake Bookla API at ${api.url}`);
 }

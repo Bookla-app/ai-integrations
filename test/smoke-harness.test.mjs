@@ -442,3 +442,121 @@ test("prepayment: pending with a paymentURL; the fake checkout confirms after a 
     await fake.close();
   }
 });
+
+test("prepayment outcomes: a late confirmation stays pending, a declined card and a left page go to their own addresses, and an expired booking is failed", async () => {
+  const fake = await startFakeApi({ returnUrl: "http://127.0.0.1:1/ok.html", failedUrl: "http://127.0.0.1:1/failed.html", cancelUrl: "http://127.0.0.1:1/left.html" });
+  try {
+    const s = FAKE_SERVICES.prepayment;
+    const slots = Object.values((await timesOf(fake, s, {})).body.times)[0];
+    const late = (await book(fake, s, { startTime: slots[0].startTime, spots: 1 })).body;
+    const guest = (b) => fetch(`${fake.url}/public/companies/${FAKE_COMPANY_ID}/bookings/access/${encodeURIComponent(b.accessToken)}`).then((r) => r.json());
+    const page = await fetch(late.paymentURL).then((r) => r.text());
+    for (const hook of ["fake-pay-late", "fake-decline", "fake-leave"]) assert.match(page, new RegExp(`data-testid="${hook}"`));
+    const back = await fetch(`${late.paymentURL}/late`, { redirect: "manual" });
+    assert.equal(back.headers.get("location"), "http://127.0.0.1:1/ok.html?result=success");
+    await new Promise((resolve) => setTimeout(resolve, 2600));
+    assert.equal((await guest(late)).status, "pending");
+
+    const declined = (await book(fake, s, { startTime: slots[1].startTime, spots: 1 })).body;
+    assert.equal((await fetch(`${declined.paymentURL}/declined`, { redirect: "manual" })).headers.get("location"), "http://127.0.0.1:1/failed.html");
+    assert.equal((await fetch(`${declined.paymentURL}/cancel`, { redirect: "manual" })).headers.get("location"), "http://127.0.0.1:1/left.html");
+    assert.equal((await guest(declined)).status, "pending");
+    const expired = await fetch(`${fake.url.replace(/\/api\/v1$/, "")}/__fake/bookings/${declined.id}/expire`, { method: "POST" }).then((r) => r.json());
+    assert.equal(expired.status, "failed");
+    const failed = await guest(declined);
+    assert.equal(failed.status, "failed");
+    assert.equal(failed.paymentExpiresAt, undefined);
+  } finally {
+    await fake.close();
+  }
+});
+
+/** The fake's sign-in steps: request a code, read it from the fake, verify it. */
+async function signIn(fake, email) {
+  const base = `/companies/${FAKE_COMPANY_ID}/plugins/clientlogin/client/otp`;
+  const requested = await post(fake, `${base}/request`, { email });
+  assert.deepEqual([requested.status, requested.body], [202, { sent: true, expiresIn: 600, resendAfter: 60 }]);
+  const { code } = await fetch(`${fake.url.replace(/\/api\/v1$/, "")}/__fake/sign-in-code?email=${encodeURIComponent(email)}`).then((r) => r.json());
+  assert.match(code, /^\d{6}$/);
+  const verified = await post(fake, `${base}/verify`, { email, code });
+  assert.equal(verified.status, 200);
+  return verified.body;
+}
+const asCustomer = (fake, path, token, init = {}) =>
+  fetch(`${fake.url}${path}`, { ...init, headers: { Authorization: `Bearer ${token}`, ...(init.body ? { "Content-Type": "application/json" } : {}) } }).then(async (r) => ({ status: r.status, body: r.status === 204 ? undefined : await r.json() }));
+
+test("sign-in: a code signs the customer in, wrong and malformed codes are refused, and one code a minute", async () => {
+  const fake = await startFakeApi();
+  try {
+    const base = `/companies/${FAKE_COMPANY_ID}/plugins/clientlogin/client/otp`;
+    assert.equal((await post(fake, `${base}/request`, { email: "not-an-email" })).body.code, "invalid_email");
+    await post(fake, `${base}/request`, { email: "jane@example.com" });
+    const again = await fetch(`${fake.url}${base}/request`, { method: "POST", headers: json, body: JSON.stringify({ email: "Jane@Example.com" }) });
+    assert.equal(again.status, 429);
+    assert.ok(Number(again.headers.get("retry-after")) > 0);
+    assert.equal((await post(fake, `${base}/verify`, { email: "jane@example.com", code: "12345" })).body.code, "invalid_code_format");
+    const { code } = await fetch(`${fake.url.replace(/\/api\/v1$/, "")}/__fake/sign-in-code?email=jane%40example.com`).then((r) => r.json());
+    const wrong = code === "000000" ? "000001" : "000000";
+    const refused = await post(fake, `${base}/verify`, { email: "jane@example.com", code: wrong });
+    assert.deepEqual([refused.status, refused.body.code], [401, "invalid_code"]);
+    const pair = await post(fake, `${base}/verify`, { email: "JANE@example.com", code });
+    assert.equal(pair.status, 200);
+    assert.ok(pair.body.accessToken && pair.body.refreshToken && pair.body.expiresIn === 86400);
+    // The code works once.
+    assert.equal((await post(fake, `${base}/verify`, { email: "jane@example.com", code })).status, 401);
+    // The Client Login plugin off.
+    const off = await startFakeApi({ clientLogin: false });
+    try {
+      assert.deepEqual(Object.values(await post(off, `${base}/request`, { email: "jane@example.com" })).map((v) => v.code ?? v), [403, "plugin_not_enabled"]);
+    } finally {
+      await off.close();
+    }
+  } finally {
+    await fake.close();
+  }
+});
+
+test("customer routes: a guest booking with the same email (any case) is the customer's; cancel, profile, refresh and sign-out", async () => {
+  const fake = await startFakeApi();
+  try {
+    const s = FAKE_SERVICES.fixed;
+    const slots = Object.values((await timesOf(fake, s, {})).body.times)[0];
+    const mine = (await book(fake, s, { startTime: slots[0].startTime, spots: 1, client: { email: "Jane.Doe@Example.com", firstName: "Jane" } })).body;
+    await book(fake, s, { startTime: slots[1].startTime, spots: 1, client: { email: "someone@example.com" } });
+    const tokens = await signIn(fake, "jane.doe@example.com");
+
+    // The key alone, or the key with the token, is refused on the customer's routes.
+    assert.equal((await fetch(`${fake.url}/client/bookings`, { headers: json })).status, 401);
+    assert.equal((await fetch(`${fake.url}/client/bookings`, { headers: { ...json, Authorization: `Bearer ${tokens.accessToken}` } })).status, 400);
+
+    const list = await asCustomer(fake, "/client/bookings", tokens.accessToken);
+    assert.equal(list.status, 200);
+    assert.deepEqual([list.body.total, list.body.bookings.map((b) => b.id)], [1, [mine.id]]);
+    assert.equal(list.body.bookings[0].accessToken, undefined);
+    assert.equal((await asCustomer(fake, `/client/bookings/${mine.id}`, tokens.accessToken)).body.serviceID, s.id);
+    const profile = await asCustomer(fake, "/client/profile", tokens.accessToken);
+    assert.deepEqual([profile.body.email, profile.body.firstName], ["Jane.Doe@Example.com", "Jane"]);
+    assert.deepEqual((await asCustomer(fake, "/client/payments", tokens.accessToken)).body.transactions, []);
+
+    const cancelled = await asCustomer(fake, `/client/bookings/${mine.id}/cancel`, tokens.accessToken, { method: "POST", body: "{}" });
+    assert.deepEqual([cancelled.status, cancelled.body.status], [200, "cancelled"]);
+    assert.equal((await asCustomer(fake, `/client/bookings/${mine.id}/cancel`, tokens.accessToken, { method: "POST", body: "{}" })).status, 409);
+
+    // Signed in, a booking takes the token alone and is the customer's.
+    const signedIn = await fetch(`${fake.url}/client/bookings`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${tokens.accessToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ companyID: FAKE_COMPANY_ID, serviceID: s.id, resourceID: "00000000-0000-4000-8000-000000000020", startTime: slots[2].startTime, spots: 1 }),
+    }).then((r) => r.json());
+    assert.equal((await asCustomer(fake, "/client/bookings", tokens.accessToken)).body.bookings[0].id, signedIn.id);
+
+    const fresh = await asCustomer(fake, "/client/auth/refresh", tokens.refreshToken, { method: "POST" });
+    assert.equal(fresh.status, 200);
+    assert.equal((await asCustomer(fake, "/client/profile", tokens.accessToken)).status, 401);
+    assert.equal((await asCustomer(fake, "/client/auth/logout", fresh.body.refreshToken, { method: "POST" })).status, 204);
+    assert.equal((await asCustomer(fake, "/client/profile", fresh.body.accessToken)).status, 401);
+    for (const b of [mine, signedIn]) await fetch(`${fake.url}/public/companies/${FAKE_COMPANY_ID}/bookings/access/${encodeURIComponent(b.accessToken)}/cancel`, { method: "POST", body: "{}" });
+  } finally {
+    await fake.close();
+  }
+});

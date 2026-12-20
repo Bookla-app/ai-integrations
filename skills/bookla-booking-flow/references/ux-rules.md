@@ -96,7 +96,7 @@ Map API errors to plain words with the tables in each reference. The `message` f
 - Say "booking", "time", "places", "membership", "gift card", in the customer's language. Never "slot", "resource", "spots", "subscription contract" or "plugin" on a customer's screen.
 - Use the business's own words from Bookla: service names, resource names, ticket names, membership titles.
 - Name the resource only when it means something to the customer (a therapist, a court): "with Anna", "Court 2".
-- Write times and dates the local way: `formatInZone` with the page's locale.
+- Write times and dates the local way: `formatInZone` with the page's locale, the `lang` of `<html>`, set to the business's language and country (`en-GB`, `lv-LV`), not the browser's.
 
 ## Statuses customers see
 

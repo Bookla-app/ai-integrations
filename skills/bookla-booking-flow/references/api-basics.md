@@ -38,7 +38,7 @@ x-api-key: <website key>
   | Astro, SvelteKit | `PUBLIC_BOOKLA_API_KEY` |
 
   Keep the company ID and region next to it: `BOOKLA_COMPANY_ID` and `BOOKLA_REGION` (`eu` or `us`), with the same prefix. Add the variable names, without values, to `.env.example`.
-- **Where the key comes from.** The merchant creates it in Bookla. With the Bookla merchant connector, the agent can create it and write it to the env file (the `bookla-setup-business` skill). Without the connector, the merchant creates it themselves and puts it in the env file.
+- **Where the key comes from.** With the Bookla merchant connector, the agent can list the company's website keys, or create one after the user agrees, and write it to the env file. Bookla's dashboard cannot make website keys yet: a key from its API keys page, the "Client access" preset included, is a standard key and never goes in a site. Without the connector, ask the user to put an existing website key in the env file, or to connect the connector to make one.
 - **Never** put a standard API key or the backend key (see `client-login.md`) in browser code. Those keys can act on the merchant's whole account.
 
 A website key is refused with `403` and one of these codes:

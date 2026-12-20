@@ -409,7 +409,7 @@ export interface CodeCheckResult {
   /** The customer the code belongs to; the nil UUID (all zeros) when it has no owner and on every canApply false. */
   clientID?: string;
   clientEmail?: string;
-  /** Which kind of code it is, for example `discounts`, `giftcards` or `subscription`. */
+  /** Which kind of code it is, `promocodes`, `giftcards` or `subscription` (a membership); empty when the code cannot be used. */
   pluginNameSpace?: string;
   pluginResponse?: unknown;
 }
@@ -1078,7 +1078,8 @@ export function createBooklaClient(options: BooklaClientOptions) {
             await writeTokens(null);
             return null;
           }
-          return parseResponse<never>(res);
+          await parseResponse<never>(res); // throws: the answer is not ok
+          return null;
         }
         // An answer that is not a token pair (a proxy's HTML page, an empty object) is an error, and the
         // stored pair is kept: storing it would sign the customer out without saying so.
@@ -1108,7 +1109,7 @@ export function createBooklaClient(options: BooklaClientOptions) {
    * @param params Path values, query and body.
    * @returns The parsed JSON answer; undefined for 204.
    */
-  async function call<T = any>(name: EndpointName, params: CallParams = {}): Promise<T> {
+  async function call<T = unknown>(name: EndpointName, params: CallParams = {}): Promise<T> {
     const [method, template, auth] = ENDPOINTS[name];
     const url = baseUrl + fillPath(template, { companyID: options.companyId, ...params.path }) + toQuery(params.query);
 
@@ -1732,7 +1733,7 @@ function queryFromParams(params: string | URLSearchParams | Record<string, strin
  * @param res The response.
  * @returns The parsed body; undefined for 204 or an empty body.
  */
-async function parseResponse<T = any>(res: Response): Promise<T> {
+async function parseResponse<T = unknown>(res: Response): Promise<T> {
   const text = res.status === 204 ? "" : await res.text();
   let data: unknown = undefined;
   if (text) {

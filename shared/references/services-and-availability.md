@@ -149,4 +149,4 @@ A window of one month or a little more is a good size for dates. Ask for times o
 
 ## Tickets
 
-A `ticket` service lists its ticket types in `tickets` (`[{ "id": "...", "name": "Adult" }]`). Let the customer choose a quantity per ticket, send the non-zero ones as `tickets` in the times request, and show `ticketPrices` per type. The booking sends the same `tickets` map and `spots` equal to their sum.
+A `ticket` service lists its ticket types in `tickets` (`[{ "id": "...", "name": "Adult" }]`). Let the customer choose a quantity per ticket (there are no times to fetch until one is chosen: start the first type at 1, or ask for the tickets before the dates), send the non-zero ones as `tickets` in the times request, and show `ticketPrices` per type. The booking sends the same `tickets` map and `spots` equal to their sum.

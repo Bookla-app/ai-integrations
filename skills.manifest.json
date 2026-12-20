@@ -13,6 +13,21 @@
         "ux-rules.md"
       ],
       "assets": ["bookla-client.ts", "bookla-client.js"]
+    },
+    "bookla-booking-website": {
+      "references": [
+        "api-basics.md",
+        "services-and-availability.md",
+        "bookings.md",
+        "payment-return.md",
+        "guest-manage-booking.md",
+        "codes.md",
+        "addons.md",
+        "client-login.md",
+        "client-area.md",
+        "ux-rules.md"
+      ],
+      "assets": ["bookla-client.ts", "bookla-client.js"]
     }
   }
 }

@@ -89,7 +89,7 @@ What happens next: decide by the answer's `status` and whether it has a `payment
 | `status: "pending"`, no `paymentURL` | Says the business will confirm, and that an email will follow. This is `confirmation` services, and also `deposit` services: online booking takes no deposit payment, so the business settles it with the customer. |
 
 - A `pending` booking with a `paymentURL` is **not** confirmed. It becomes `confirmed` when the payment succeeds.
-- `paymentExpiresAt` (prepayment only) is when an unpaid booking is released (status `failed`) and its time is freed. It is 15 minutes after booking by default, never after the booking's start, and at least 10 minutes. It can move later while a payment is under review, so do not cache it. Show "complete your payment within 15 minutes", not a precise countdown.
+- `paymentExpiresAt` (prepayment only) is when an unpaid booking is released (status `failed`) and its time is freed. It is 15 minutes after booking by default, never after the booking's start, and at least 10 minutes. It can move later while a payment is under review, so do not cache it. So before the redirect say "Complete the payment within a few minutes to keep your booking", not "15 minutes" and not a countdown: the hold is shorter when the booking starts soon.
 - `price` is the final amount in hundredths of the currency unit, after codes and including add-ons. For `ticket` bookings, `tickets` has `{ spots, price, comparedPrice }` per ticket.
 - `accessToken` is the booking's manage-link token (`guest-manage-booking.md`). Treat it like a password.
 
@@ -145,7 +145,7 @@ These routes need the customer's access token (`client-login.md`) and only ever 
 
 | `status` | Meaning | Show as |
 |---|---|---|
-| `pending` | Waiting for the business or for a payment | "Awaiting confirmation" or "Awaiting payment" |
+| `pending` | Waiting for the business or for a payment | "Awaiting payment" when the service's `bookingPolicy` is `prepayment` and the price is above 0; otherwise "Awaiting confirmation" |
 | `confirmed` | Booked | "Confirmed" |
 | `finished` | Took place | "Completed" |
 | `cancelled` | Cancelled by the customer or the business | "Cancelled" |

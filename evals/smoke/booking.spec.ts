@@ -16,12 +16,17 @@
 // a site an agent built, it runs one test: BOOKLA_DEMO_SERVICE_ID (else the first fixed service
 // with the instant policy), SMOKE_EXPECT_PAYMENT=1 for a service that is paid online; SMOKE_CODE
 // makes it two, one with that code and one with an invalid code.
+// Offline, a prepayment service also runs the other ends of a payment on the fake checkout: paid
+// but confirmed late (the return page says it is still processing), declined (the failure page
+// offers "Try again", then says the booking was not completed once its deadline passes), and left
+// (the cancel page's "Try again" goes back to the payment page, which then pays).
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { createBooklaClient, formatMoney } from "../../shared/assets/bookla-client.js";
 import { FAKE_CODE, FAKE_SERVICES } from "./fake-api.mjs";
 import { lengthOrder, msOf, readLength, type LengthOption } from "./lengths.mjs";
 import { smokeEnv, smokeService } from "./smoke-env.mjs";
+import { localTime, NOT_COMPLETED, PROCESSING, saysConfirmed, showsHourIn } from "./text-checks.mjs";
 
 const env = smokeEnv();
 const api = createBooklaClient({
@@ -31,7 +36,9 @@ const api = createBooklaClient({
   ...(env.baseUrl ? { baseUrl: env.baseUrl } : {}),
 });
 
-type Case = { name: string; serviceId?: string; payment?: boolean; code?: "valid" | "invalid" };
+/** How the fake checkout ends a payment: paid, paid but confirmed late, declined, or left. */
+type Outcome = "paid" | "late" | "declined" | "cancelled";
+type Case = { name: string; serviceId?: string; payment?: boolean; outcome?: Outcome; code?: "valid" | "invalid" };
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 type Seen = { body?: Json; status: number; answer?: Json; text: string };
 /** What the test knows of the service it books. */
@@ -42,13 +49,22 @@ const validCode = env.code ?? FAKE_CODE;
 const single = Boolean(env.live || env.generated || env.serviceId || env.code || env.expectPayment);
 const label = env.serviceId ? `service ${env.serviceId}` : "the default service";
 const one = { serviceId: env.serviceId, payment: env.expectPayment };
+/** Offline, a paid service also runs the payment's other ends. */
+const outcomes = (name: string, serviceId?: string): Case[] =>
+  env.live
+    ? []
+    : [
+        { name: `${name}, confirmed late`, serviceId, payment: true, outcome: "late" },
+        { name: `${name}, declined`, serviceId, payment: true, outcome: "declined" },
+        { name: `${name}, payment left`, serviceId, payment: true, outcome: "cancelled" },
+      ];
 const cases: Case[] = single
   ? env.code
     ? [
         { name: `${label}, a valid code`, ...one, code: "valid" },
         { name: `${label}, an invalid code`, ...one, code: "invalid" },
       ]
-    : [{ name: label, ...one }]
+    : [{ name: label, ...one }, ...(env.expectPayment ? outcomes(label, env.serviceId) : [])]
   : [
       { name: "fixed", serviceId: FAKE_SERVICES.fixed.id },
       { name: "flexible", serviceId: FAKE_SERVICES.flexible.id },
@@ -56,6 +72,7 @@ const cases: Case[] = single
       { name: "ticket", serviceId: FAKE_SERVICES.ticket.id },
       { name: "days", serviceId: FAKE_SERVICES.days.id },
       { name: "prepayment", serviceId: FAKE_SERVICES.prepayment.id, payment: true },
+      ...outcomes("prepayment", FAKE_SERVICES.prepayment.id),
       { name: "code", serviceId: FAKE_SERVICES.fixed.id, code: "valid" },
       { name: "invalid code", serviceId: FAKE_SERVICES.fixed.id, code: "invalid" },
     ];
@@ -99,42 +116,16 @@ function samePrice(text: string, amount: number, currency?: string): boolean {
   return options.includes(digits(text));
 }
 
-/**
- * Whether a status text says the booking IS confirmed: "Confirmed", "Your booking is confirmed",
- * "has been confirmed"; not "will be confirmed", "not yet confirmed", "unconfirmed" or "awaiting
- * confirmation".
- */
-function saysConfirmed(text: string | null): boolean {
-  const s = text ?? "";
-  return /\bconfirmed\b/i.test(s) && !/\b(not|be|yet|once|when|until|will|awaiting|pending|if|unless)\b[^.!?]*\bconfirmed\b/i.test(s);
-}
-
 /** A check that could not run: an annotation, and a line the list reporter prints. */
 function notChecked(note: string): void {
   test.info().annotations.push({ type: "not checked", description: note });
   console.warn(`SMOKE NOT CHECKED: ${note}`);
 }
 
-/** The local hour and minute of a moment in a time zone. */
-function localTime(iso: string, timeZone: string): { hour: number; minute: string; second: string } {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", hour: "numeric", minute: "2-digit", second: "2-digit" })
-      .formatToParts(new Date(iso))
-      .map((p) => [p.type, p.value]),
-  );
-  return { hour: Number(parts.hour), minute: parts.minute, second: parts.second };
-}
-
 /** Whether a moment is midnight in a time zone: the start of a day built with dayRangeInZone. */
 function isMidnightIn(iso: string, timeZone: string): boolean {
   const t = localTime(iso, timeZone);
   return t.hour === 0 && t.minute === "00" && t.second === "00";
-}
-
-/** Whether a shown time ("09:00", "9:00 AM", "9 AM", "09.00") is this moment's hour in the zone. */
-function showsHourIn(text: string, iso: string, timeZone: string): boolean {
-  const { hour, minute } = localTime(iso, timeZone);
-  return [hour, hour % 12 || 12].some((h) => new RegExp(`(^|\\D)0?${h}([:.h]${minute}|\\s?(am|pm|a\\.m\\.|p\\.m\\.))`, "i").test(text));
 }
 
 /** The zone as the skill names it (its city: Europe/Riga is Riga), or its ID. */
@@ -534,8 +525,62 @@ async function watchApi(page: Page) {
   return { seen, created, sent };
 }
 
+/**
+ * Ends the payment on the fake checkout as the case says and checks the return page's states. True
+ * when the payment ended paid after all (the cancel page's "Try again" led to paying).
+ */
+async function returnStates(page: Page, outcome: Outcome, created: Json): Promise<boolean> {
+  const status = page.getByTestId("status").filter({ visible: true }).first();
+  const statusText = async () => ((await status.isVisible()) ? ((await status.textContent()) ?? "") : "");
+  const tryAgain = page.getByTestId("try-again").filter({ visible: true }).first();
+  // Nothing on the page may say confirmed while the booking is not: a title can contradict the status.
+  const pageSaysConfirmed = async () => saysConfirmed(await page.locator("body").innerText());
+  const fakeBase = env.baseUrl!.replace(/\/api\/v1$/, "");
+  if (outcome === "late") {
+    // Paid, but the provider tells Bookla only much later: after its checks (up to about 30 s) the
+    // success page must say the payment is still being processed, never confirmed or failed.
+    await page.getByTestId("fake-pay-late").click();
+    await expect
+      .poll(async () => {
+        const text = await statusText();
+        return PROCESSING.test(text) && !NOT_COMPLETED.test(text) && !(await pageSaysConfirmed());
+      }, { timeout: 50_000, message: "the success page says the payment is still being processed (data-testid=status)" })
+      .toBe(true);
+    expect((await api.guestBooking.get(created.accessToken)).status).toBe("pending");
+    return false;
+  }
+  if (outcome === "declined") {
+    // Declined: the booking stays pending until its deadline, so the failure page offers "Try again".
+    await page.getByTestId("fake-decline").click();
+    await expect(tryAgain, "the failure page offers Try again while the booking can still be paid (data-testid=try-again)").toBeVisible({ timeout: 20_000 });
+    expect(await pageSaysConfirmed(), "the failure page does not say confirmed").toBe(false);
+    // The deadline passes: Bookla releases the time and the booking is failed.
+    const expired = await fetch(`${fakeBase}/__fake/bookings/${created.id}/expire`, { method: "POST" });
+    expect(expired.status).toBe(200);
+    await page.reload();
+    await expect
+      .poll(async () => NOT_COMPLETED.test(await statusText()), { timeout: 20_000, message: "after the deadline, the page says the booking was not completed (data-testid=status)" })
+      .toBe(true);
+    await expect(page.getByTestId("try-again").filter({ visible: true }), "no Try again once the booking is failed").toHaveCount(0);
+    expect(await pageSaysConfirmed(), "the page does not say confirmed once the booking is failed").toBe(false);
+    expect((await api.guestBooking.get(created.accessToken)).status).toBe("failed");
+    return false;
+  }
+  // Left the payment page: the cancel page's "Try again" goes back to the same payment page.
+  await page.getByTestId("fake-leave").click();
+  await expect(tryAgain, "the cancel page offers Try again (data-testid=try-again)").toBeVisible({ timeout: 20_000 });
+  expect(await pageSaysConfirmed(), "the cancel page does not say confirmed").toBe(false);
+  await tryAgain.click();
+  const paymentURL = new URL(created.paymentURL);
+  await page.waitForURL((url) => url.origin === paymentURL.origin && url.pathname === paymentURL.pathname, { timeout: 20_000 });
+  await page.getByTestId("fake-pay").click();
+  return true;
+}
+
 for (const kase of cases) {
   test(`${kase.name}: books as a guest, then cancels through the access token`, async ({ page }) => {
+    // The late payment waits out the return page's own 30 seconds of checks.
+    if (kase.outcome === "late") test.setTimeout(120_000);
     const consoleErrors: string[] = [];
     page.on("pageerror", (err) => consoleErrors.push(err.message));
 
@@ -555,7 +600,7 @@ for (const kase of cases) {
     const { seen, created, sent } = await watchApi(page);
     const chosen: Chosen = {};
 
-    await page.goto("./");
+    await page.goto(env.bookPath);
     await pickSlot(page, service, chosen, seen);
     const codePrice = await reachBook(page, service, chosen, seen, kase);
     if (kase.code === "valid") {
@@ -599,6 +644,9 @@ for (const kase of cases) {
     }
 
     let paidOffline = false;
+    // A payment that did not end paid: the return page's states were checked, and the booking stays
+    // pending or failed. The cleanup cancels it.
+    let unpaid = false;
     if (kase.payment) {
       expect(answer, "the booking request was not seen in the browser, so the payment redirect can't be checked").toBeTruthy();
       const paymentURL = new URL(answer!.answer!.paymentURL);
@@ -606,10 +654,17 @@ for (const kase of cases) {
       if (env.live) {
         // A real checkout is not paid by the test: the return page is a check for the person running the case.
         test.info().annotations.push({ type: "payment", description: "redirected to the payment page; not paid (live)" });
-      } else {
+      } else if (!kase.outcome || kase.outcome === "paid") {
         await page.getByTestId("fake-pay").click();
         paidOffline = true;
+      } else {
+        paidOffline = await returnStates(page, kase.outcome, answer!.answer!);
+        unpaid = !paidOffline;
       }
+    }
+    if (unpaid) {
+      expect(consoleErrors, "uncaught errors on the page").toEqual([]);
+      return;
     }
 
     let href: string | null = null;

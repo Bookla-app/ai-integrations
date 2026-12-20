@@ -14,7 +14,7 @@ GET /api/v1/public/companies/{companyID}/payments/verify-signature
 
 1. Keep what the return pages will need in `sessionStorage`: the booking's `id`, its `accessToken` (for a guest) and the `paymentURL` (for "Try again"). Not in the URL, and not in `localStorage`. Read `paymentExpiresAt` from the booking the return page fetches: it can move while a payment is under review (`bookings.md`).
 2. Send the browser to `paymentURL` in the same tab: `window.location.assign(paymentURL)`. Not a pop-up, not an iframe: payment pages refuse to run in frames, and pop-ups get blocked.
-3. Tell the customer before they go: "You'll be taken to a secure payment page. Complete the payment within 15 minutes to keep your booking."
+3. Tell the customer before they go: "You'll be taken to a secure payment page. Complete the payment within a few minutes to keep your booking." (Not a number of minutes: the hold is shorter when the booking starts soon, `bookings.md`.)
 
 ## Where the customer comes back
 
@@ -26,11 +26,13 @@ The business sets three return addresses in its Bookla payment settings: success
 | `/booking/failed` | Declined or failed | "The payment didn't go through", with "Try again" |
 | `/booking/cancelled` | The customer left the payment page | "Payment cancelled. Your booking is not complete", with "Try again" |
 
-In a single-page app, the host must serve the app for these paths. Tell the user (the developer or the business) which addresses the site uses, so they can be entered in the Bookla payment settings. Until then, the provider sends customers to whatever is set there.
+These are examples: a site with one HTML file per page uses its file names (`booking-success.html`). In a single-page app, the host must serve the app for these paths. Tell the user (the developer or the business) which addresses the site uses, so they can be entered in the Bookla payment settings. Until then, the provider sends customers to whatever is set there.
 
 ## On the success page
 
 Do not trust the URL alone: anyone can open `/booking/success`. Check the real status:
+
+- **Nothing stored** (the customer came back in another browser or tab, as bank apps often do, so `sessionStorage` is empty, and they are not signed in): say "If you paid, you'll get a confirmation email with a link to your booking", with a link to book again. Never show "confirmed" without a fetched booking.
 
 - **Signed in**: `bookla.bookings.get(id)`.
 - **Guest**: `bookla.guestBooking.get(accessToken)` (`guest-manage-booking.md`).
@@ -49,11 +51,12 @@ For a membership bought while signed in, check `bookla.memberships.myPurchase(id
 
 ## Failed or cancelled payment
 
-The booking stays `pending` until its `paymentExpiresAt`, then becomes `failed` and its time is freed. The failed and cancelled pages fetch the booking as the success page does, because the payment may have gone through after all:
+The booking stays `pending` until its `paymentExpiresAt`, then becomes `failed` and its time is freed. The failed and cancelled pages fetch the booking once when they load (no polling: the customer is there to try again or leave), because the payment may have gone through after all:
 
 - `confirmed`: show the confirmation.
 - `pending`, before its `paymentExpiresAt`: the same `paymentURL` usually still works. Offer "Try again" with the stored one.
 - `failed`, or past `paymentExpiresAt`: offer to book again from the start. Booking the same time again before the old booking is released answers `409`.
+- Nothing stored (another browser or tab): offer to book again, and say a payment that went through brings a confirmation email.
 
 ## Signed return links
 

@@ -69,7 +69,7 @@ All of them can book. Sign-in adds the customer's routes (`client-area.md`, `mem
 | `400` | `invalid_code_format` | "The code is 6 digits." |
 | `400` | `invalid_name` | A name is too long. |
 | `401` | `invalid_code` | "That code is not right or has expired." A code stops working after 5 wrong tries: then offer a new code. |
-| `403` | `plugin_not_enabled` | Sign-in is not switched on for the business. Hide sign-in and tell the user (the developer, not the customer). |
+| `403` | `plugin_not_enabled` | Sign-in is not switched on for the business. Hide sign-in and tell the customer "Sign-in isn't available right now", with a way to book as a guest. While you build, tell the user the business must switch Client Login on. |
 | `403` | `client_key_company_mismatch` | The key belongs to another company. Check the env file. |
 | `429` | `too_many_requests` | "Too many attempts. Try again in N seconds", with N from the `Retry-After` header (`err.retryAfter` in the client). Do not retry automatically. |
 | `500` | `email_not_sent` | "We couldn't send the email. Try again in a minute." |

@@ -27,7 +27,7 @@ POST /api/v1/companies/{companyID}/plugins/promocodes/client/validate
 3. If it applies, the site shows the new price and keeps the code.
 4. The site sends the same `code` in the booking request (`bookings.md`). The price, the payment amount and the `paymentURL` take the code into account.
 
-**A code that does not apply is ignored by the booking, without an error**: the booking is made at the full price. So always check the code first, send only a code that applies, and after booking show the `price` the booking returns: it is the truth about what the customer pays. When the customer books with a code typed but never checked, check it first, or ask them to apply or clear it.
+**A code that does not apply is ignored by the booking, without an error**: the booking is made at the full price. So always check the code first, send only a code that applies, and after booking show the `price` the booking returns: it is the truth about what the customer pays. When the customer books with a code typed but never checked, check it first, or ask them to apply or clear it. If that check changes the price, show the new price and let the customer press Book again.
 
 ## Check a code against a booking
 
@@ -63,7 +63,7 @@ Answer:
 | Field | Meaning |
 |---|---|
 | `canApply` | Whether the code works for this exact booking. If `false`, say "this code can't be used for this booking" and do not send it. |
-| `price` | What the booking will cost with the code, in hundredths of the currency unit, **without add-ons**: the check does not see `pluginData`. `0` when the code covers it all. |
+| `price` | What the booking will cost with the code, in hundredths of the currency unit, **without add-ons**: the check does not see `pluginData`. `0` when the code covers it all, and also `0` on every `canApply: false` answer: never show it then. |
 | `pluginNameSpace` | `promocodes`, `giftcards` or `subscription` (a membership). |
 | `clientID`, `clientEmail` | The customer the code belongs to, for example the owner of a membership. `clientID` is all zeros (as above) when the code has no owner and on every `canApply: false` answer: treat that as "none". |
 | `pluginResponse` | Extra data from the plugin. For a gift card: `{ code, validUntil, totalAmount, usedAmount, currency }`; the balance is `totalAmount - usedAmount`. |
