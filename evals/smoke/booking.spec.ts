@@ -21,7 +21,8 @@
 // offers "Try again", then says the booking was not completed once its deadline passes), and left
 // (the cancel page's "Try again" goes back to the payment page, which then pays).
 
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { type Locator, type Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { createBooklaClient, formatMoney } from "../../shared/assets/bookla-client.js";
 import { FAKE_CODE, FAKE_SERVICES } from "./fake-api.mjs";
 import { lengthOrder, msOf, readLength, type LengthOption } from "./lengths.mjs";
@@ -576,14 +577,18 @@ async function returnStates(page: Page, outcome: Outcome, created: Json): Promis
     const expired = await fetch(`${fakeBase}/__fake/bookings/${created.id}/expire`, { method: "POST" });
     expect(expired.status).toBe(200);
     // A page still checking may see the deadline itself, and may then forget the booking, so that a
-    // reload finds nothing: either it says so on its own, or a reload shows it.
+    // reload finds nothing: either it shows the failed booking on its own, or a reload shows it. "On
+    // its own" needs both the words and no Try again left: before the deadline a failure page says
+    // "didn't go through" too.
     const saysNotCompleted = async () => NOT_COMPLETED.test(await statusText());
-    const onItsOwn = await expect.poll(saysNotCompleted, { timeout: 8_000 }).toBe(true).then(() => true, () => false);
+    const tryAgainLeft = page.getByTestId("try-again").filter({ visible: true });
+    const showsFailed = async () => (await saysNotCompleted()) && (await tryAgainLeft.count()) === 0;
+    const onItsOwn = await expect.poll(showsFailed, { timeout: 8_000 }).toBe(true).then(() => true, () => false);
     if (!onItsOwn) {
       await page.reload();
       await expect.poll(saysNotCompleted, { timeout: 20_000, message: "after the deadline, the page says the booking was not completed (data-testid=status)" }).toBe(true);
     }
-    await expect(page.getByTestId("try-again").filter({ visible: true }), "no Try again once the booking is failed").toHaveCount(0);
+    await expect(tryAgainLeft, "no Try again once the booking is failed").toHaveCount(0);
     expect(await pageSaysConfirmed(), "the page does not say confirmed once the booking is failed").toBe(false);
     expect((await api.guestBooking.get(created.accessToken)).status).toBe("failed");
     return false;

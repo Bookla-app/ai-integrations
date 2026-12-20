@@ -179,7 +179,7 @@ The scripts read `.env`. Where the project's env file has another name (`.env.lo
    ```
 
    Only the env file and a generated `config.js` may hold the key. If one of them is listed, add it to `.gitignore`, and when git tracks it, `git rm --cached` it after telling the user (the next pull deletes teammates' copies). Any other file listed, a source file or `.env.example`, has the key written into it: take it out and read it from the config module.
-7. **Check that the build holds no other secret.** The website key is in the built files by design. This reads every env file a build may read (`.env`, `.env.local`, `.env.production`, `.env.production.local`), looks for each value other than the three Bookla ones in the build folders you name, and prints names and files, never values, marking names with a public prefix (`VITE_`, `NEXT_PUBLIC_`, `PUBLIC_`). Name `dist` for Vite, and `.next/static .next/server/app` for Next.js (`out` too with a static export):
+7. **Check that the build holds no other secret.** The website key is in the built files by design. This reads every env file a build may read (`.env`, `.env.local`, `.env.production`, `.env.production.local`), looks for each value other than the three Bookla ones in the build folders you name, and prints names and files, never values. Name `dist` for Vite, and `.next/static .next/server/app` for Next.js (`out` too with a static export):
 
    ```bash
    node -e '
@@ -189,15 +189,20 @@ The scripts read `.env`. Where the project's env file has another name (`.env.lo
      .filter(([, n, v]) => !/BOOKLA_(REGION|COMPANY_ID|API_KEY)$/.test(n) && v.length >= 8);
    const outs = process.argv.slice(1).filter((d) => fs.existsSync(d));
    const files = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(dir, e.name)) : [path.join(dir, e.name)]));
-   const found = outs.flatMap(files).flatMap((f) => { const text = fs.readFileSync(f, "latin1"); return secret.filter(([, , v]) => text.includes(v)).map(([label, n]) => `${label} in ${f}${/^(VITE_|NEXT_PUBLIC_|PUBLIC_)/.test(n) ? " (public prefix)" : ""}`); });
+   const found = outs.flatMap(files).flatMap((f) => { const text = fs.readFileSync(f, "latin1"); return secret.filter(([, , v]) => text.includes(v)).map(([label]) => `${label} in ${f}`); });
    console.log(found.length ? found.join("\n") : `${secret.length} other env values, none in ${outs.join(", ") || "(no build folder found)"}.`);' dist
    ```
 
-   A listed name without "(public prefix)" is a leak: it must come out of browser code. A listed name with it was published on purpose when the project already had it before you started (a site address, an analytics ID, a payment provider's publishable key): leave it and name it to the user in the hand-over, unless its name or value is plainly a secret (a secret key, a token, a password), which must come out. One you added, other than the three Bookla ones, must come out. "0 other env values" means the env files hold only the Bookla ones: nothing else to find. Then check by eye that the code holds no standard key, backend key or customer token.
+   For each name listed, look at whose code put the value there, whatever the name's prefix. You know what you wrote; in a git project, `git grep -n <NAME> HEAD` shows where the code read it before your changes.
+   - **Yours, on your own:** a leak. Take it out of browser code. One the user asked you to publish (an analytics ID, say) stays: name it in the hand-over.
+   - **The project's, from before you started** (a site address in its metadata, an analytics ID, a payment provider's publishable key, a contact email its server writes into a page): published on purpose. Leave it, and name it in the hand-over.
+   - **The project's, and plainly a secret** (a secret key, a token, a password): don't change the project's code for it. Tell the user it is in the built files, a leak that was there before you, and let them decide.
+
+   "0 other env values" means the env files hold only the Bookla ones: nothing else to find. Then check by eye that the code holds no standard key, backend key or customer token.
 
 ### 9. Hand over
 
-Report: the pages and their addresses, the env names to set (never their values), the three payment return addresses in full on the site's domain, to enter in the business's Bookla payment settings, the drafts to review, and what was verified and what was not. Say what the site needs to go live (`references/site-structure.md`, last section), then stop: deploying is the user's decision.
+Report: the pages and their addresses, the env names to set (never their values), the three payment return addresses in full on the site's domain, to enter in the business's Bookla payment settings, the drafts to review, the env names step 8.7 found already published before you (names only, and any that is a secret, plainly), and what was verified and what was not. Say what the site needs to go live (`references/site-structure.md`, last section), then stop: deploying is the user's decision.
 
 ## References
 

@@ -9,7 +9,8 @@
 //     customer's own route, and signs out on the server.
 // The site marks its controls with data-testid attributes (evals/README.md, "Test hooks").
 
-import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
+import { type Locator, type Page, type Request } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { createBooklaClient, dayRangeInZone } from "../../shared/assets/bookla-client.js";
 import { accessibilityProblems, expectAccessible, focusProblems, sidewaysScroll } from "./page-checks";
 import { signInCode } from "./site-tools.mjs";

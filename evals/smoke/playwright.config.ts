@@ -53,9 +53,10 @@ export default defineConfig({
     // The browser runs far from the companies' zones: a page that builds day windows or formats
     // times in the browser's zone, not the company's, shows the wrong day's times and fails.
     timezoneId: "America/Los_Angeles",
-    // Live runs keep no trace: it would hold the demo company's key.
+    // Live runs keep no trace (it would hold the demo company's key) and no screenshot (it could show
+    // the sign-in code or a manage link); fixtures.ts drops their page snapshots.
     trace: env.live ? "off" : "retain-on-failure",
-    screenshot: "only-on-failure",
+    screenshot: env.live ? "off" : "only-on-failure",
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: servers,

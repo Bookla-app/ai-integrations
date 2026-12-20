@@ -1,4 +1,4 @@
-// Node helpers of the website checks (website.spec.ts), kept out of the spec so it needs no Node types.
+// Node helpers of the smoke tests, kept out of the specs and fixtures.ts so they need no Node types.
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 
@@ -26,4 +26,12 @@ export async function signInCode(email, env) {
   const answer = await fetch(`${fake}/__fake/sign-in-code?email=${encodeURIComponent(email)}`);
   if (!answer.ok) throw new Error(`the fake has no sign-in code for this email (${answer.status}): the site did not request one`);
   return (await answer.json()).code;
+}
+
+/**
+ * Playwright then takes no page snapshot of a failed test for error-context.md (it reads this in the
+ * worker when the test ends). Live runs call it: a snapshot could hold a sign-in code or a manage link.
+ */
+export function skipPageSnapshots() {
+  process.env.PLAYWRIGHT_NO_COPY_PROMPT = "1";
 }
