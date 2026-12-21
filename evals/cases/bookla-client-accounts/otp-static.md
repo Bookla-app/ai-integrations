@@ -7,7 +7,7 @@
 ## Prompt
 
 ```text
-Let customers sign in on my site with their email and see their bookings, and cancel or move one when they need to. We use Bookla: region <region>, company <company ID>; the website key is already in the env file.
+Add a customer login and a my-bookings page to my site, where customers can cancel or move a booking. We use Bookla: region <region>, company <company ID>; the website key is already in the env file.
 ```
 
 Then send the test hooks paragraph from `../../README.md`.
