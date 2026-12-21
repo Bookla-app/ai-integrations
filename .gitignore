@@ -19,3 +19,6 @@ node_modules/
 # Playwright
 test-results/
 playwright-report/
+
+# Release ZIPs (scripts/package-skills.mjs)
+dist/

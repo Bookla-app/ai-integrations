@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   checks:
-    name: Build, lint, types, tests, shared copies
+    name: Build, lint, types, tests, shared copies, plugin manifests, ZIPs
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -31,6 +31,10 @@ jobs:
       - run: npm test
       - name: bookla-merchant copies match
         run: bash scripts/check-shared.sh
+      - name: The plugin and marketplace manifests pass claude plugin validate
+        run: npx -y @anthropic-ai/claude-code@2.1.346 plugin validate --strict .
+      - name: One ZIP per skill, with the skill folder at the top
+        run: node scripts/package-skills.mjs --out "$RUNNER_TEMP/zips"
 
   endpoints:
     name: Endpoints exist in the public OpenAPI spec

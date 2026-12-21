@@ -1,0 +1,17 @@
+{
+  "name": "bookla",
+  "owner": {
+    "name": "Bookla",
+    "email": "support@bookla.com",
+    "url": "https://bookla.com"
+  },
+  "description": "Bookla skills for building booking websites and setting up a business in Bookla.",
+  "plugins": [
+    {
+      "name": "bookla",
+      "source": "./",
+      "description": "Add online booking to a website, build a booking website, and set up a business in Bookla. Also connects the Bookla merchant MCP server.",
+      "category": "productivity"
+    }
+  ]
+}

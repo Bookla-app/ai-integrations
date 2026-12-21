@@ -1,17 +1,77 @@
 # Bookla AI integrations
 
-Packages that list [Bookla](https://bookla.com) in AI marketplaces and IDE plugin directories. Each provider has its own directory.
+[Bookla](https://bookla.com) skills for AI agents that build booking websites, and the packages that list the Bookla merchant MCP server in AI marketplaces.
 
-All of them connect to the same hosted **Bookla merchant MCP server**:
+## Bookla skills
 
-- Endpoint: `https://mcp.bookla.com/mcp` (Streamable HTTP)
-- Auth: OAuth 2.1 with PKCE. The merchant signs in with their Bookla account and picks the companies to share and read-only or read-write access. No API key is stored in the client. EU and US accounts are both supported: the sign-in page asks for the region.
+Agent Skills that teach an AI agent to add online booking with Bookla: services and free times, guest checkout with payment, the payment return, managing a booking, codes, add-ons and customer sign-in. Each skill in `skills/` is a self-contained folder.
+
+| Skill | What it does | What it needs |
+|---|---|---|
+| `bookla-booking-flow` | Adds booking to an existing website, page, component or app: a service picker, free times, a guest checkout with payment, the confirmation and a manage-booking page. | A company ID and a website key. No connector. |
+| `bookla-booking-website` | Builds a booking website, with a customer area where clients sign in with an emailed code when wanted. | A company ID and a website key. No connector. |
+| `bookla-setup-business` | Sets up the business in Bookla: services, staff, rooms and units, working hours, class and event schedules, prices and places. Hands the company ID, the service IDs and a website key to the two skills above. | The Bookla merchant connector. |
+
+The two website skills work without the merchant connector, in any agent: put the region (`eu` or `us`), the company ID and a website key in the project's env file, and the site calls the Bookla client API with them. A website key is made for browsers and safe to ship in a web page. Get one from the merchant connector (*"Create a website key for Downtown Studio"*) or through the API: see [API keys](https://docs.bookla.com/docs/development/api-keys/create).
+
+### Install
+
+**Most coding agents** (Claude Code, Codex, Cursor, GitHub Copilot, Gemini CLI and others), with Node.js 22.20 or later:
+
+```bash
+npx skills add Bookla-app/ai-integrations
+```
+
+It asks which skills and which agents to install for, and installs into the current project; add `-g` to install for every project. `npx skills add Bookla-app/ai-integrations --list` shows the skills without installing.
+
+**One tool at a time:**
+
+| Tool | Install |
+|---|---|
+| Claude Code | `claude plugin marketplace add Bookla-app/ai-integrations`, then `claude plugin install bookla@bookla`. The `bookla` plugin carries the three skills and the Bookla merchant MCP server. |
+| Codex | `codex plugin marketplace add Bookla-app/ai-integrations`, then `codex plugin add bookla@bookla`. The plugin carries the three skills; connect the merchant MCP server separately (below). |
+| Claude app (web and desktop) | Download a skill's ZIP from the [latest release](https://github.com/Bookla-app/ai-integrations/releases/latest), for example [`bookla-booking-website.zip`](https://github.com/Bookla-app/ai-integrations/releases/latest/download/bookla-booking-website.zip). In Claude, open **Customize → Skills**, choose **+ → Upload a skill** and pick the ZIP. Code execution must be on. |
+
+ChatGPT lets Business, Enterprise and Edu workspaces upload skills. These ZIPs have not been tested there yet.
+
+### Connect the merchant connector
+
+Only `bookla-setup-business` needs it. It signs in to the merchant's Bookla account, so the merchant chooses the companies it can reach and whether it can make changes.
+
+| Where | How |
+|---|---|
+| Claude (web, desktop, mobile) | **Settings → Connectors → Bookla → Connect**. See [Bookla for Claude](https://docs.bookla.com/docs/claude). |
+| Claude Code | The `bookla` plugin adds the server: run `/mcp`, choose `plugin:bookla:bookla` and sign in. If Claude Code is signed in with a Claude account that has the Bookla connector, the connector works too. |
+| Other agents | The local [`@bookla-app/mcp`](https://www.npmjs.com/package/@bookla-app/mcp) package with a merchant API key, as in [Bookla MCP server](#bookla-mcp-server). |
+
+### Try it
+
+Each of these prompts is an eval case in `evals/cases/`:
+
+- `add booking to my site with Bookla` (`bookla-booking-flow`)
+- `make me a website where people can book my classes` (`bookla-booking-website`)
+- `Set up a yoga studio in Bookla on my company <your company>: three weekly classes of 12 places at €15, one teacher, open Mon–Fri 8–20.` (`bookla-setup-business`, with the merchant connector)
+
+### Update
+
+| Installed with | Update with |
+|---|---|
+| `npx skills add` | `npx skills update` |
+| Claude Code plugin | `claude plugin marketplace update bookla`, then `claude plugin update bookla@bookla` |
+| Codex plugin | `codex plugin marketplace upgrade bookla`, then `codex plugin add bookla@bookla` |
+| A ZIP in the Claude app | Download the new ZIP from the [latest release](https://github.com/Bookla-app/ai-integrations/releases/latest) and upload it again |
+
+Every release and what changed is in [`CHANGELOG.md`](CHANGELOG.md).
+
+### Report a problem
+
+Open an [issue](https://github.com/Bookla-app/ai-integrations/issues) or write to support@bookla.com. Say which agent and version you used, which skill, the prompt, and what happened. Never paste a standard API key or a password: a website key is the only Bookla key that may appear in a site or an issue.
 
 ## Bookla MCP server
 
-This repository holds the marketplace packages, not the server's source code. The server is listed in the [MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=com.bookla) as `com.bookla/merchant` and can be used two ways:
+The **Bookla merchant MCP server** manages a merchant's Bookla account: bookings, availability, services, clients, pricing, gift cards, subscriptions and reports. This repository holds its marketplace packages, not its source code. It is listed in the [MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=com.bookla) as `com.bookla/merchant` and can be used two ways:
 
-- **Hosted (recommended):** add `https://mcp.bookla.com/mcp` as a remote MCP server in any client that supports OAuth. The merchant signs in as above.
+- **Hosted (recommended):** `https://mcp.bookla.com/mcp` (Streamable HTTP), with OAuth 2.1 and PKCE. The merchant signs in with their Bookla account and picks the companies to share and read-only or read-write access. No API key is stored in the client. EU and US accounts are both supported: the sign-in page asks for the region. Bookla does not offer dynamic client registration, so a client must be enabled on the Bookla authorization server first (see [Adding a provider](#adding-a-provider)).
 - **Local:** run the [`@bookla-app/mcp`](https://www.npmjs.com/package/@bookla-app/mcp) npm package over stdio with a merchant API key:
 
   ```json
@@ -42,40 +102,43 @@ This repository holds the marketplace packages, not the server's source code. Th
 
 ```text
 .
+├── .claude-plugin/
+│   ├── plugin.json          # the Claude Code plugin "bookla": the repo root is the plugin, so skills/ are its skills
+│   └── marketplace.json     # the Claude Code marketplace "bookla", listing that plugin
+├── .codex-plugin/
+│   └── plugin.json          # the same plugin for Codex, skills only
+├── .agents/plugins/
+│   └── marketplace.json     # the Codex marketplace "bookla"
 ├── .cursor-plugin/
 │   └── marketplace.json     # Cursor requires this at the repo root; it points into cursor/
 ├── cursor/
 │   └── bookla/              # Cursor plugin (manifest, mcp.json, skill, logo)
 ├── antigravity/
 │   └── bookla/              # Antigravity plugin (plugin.json, mcp_config.json, skill, logo)
-├── skills/                  # Agent Skills for building booking websites (see Skills below)
+├── skills/                  # the Bookla skills (see Bookla skills above)
 ├── shared/
 │   ├── references/          # the API reference the skills share (single source)
 │   └── assets/              # bookla-client.ts and the emitted bookla-client.js
-├── skills.manifest.json     # which shared files each skill gets
+├── skills.manifest.json     # the skills' version, and which shared files each skill gets
+├── CHANGELOG.md             # one section per skills release
 ├── evals/                   # eval cases and the booking smoke test
 ├── scripts/
 │   ├── build-skills.mjs     # copies shared/ into skills/; --check fails on drift
 │   ├── check-endpoints.mjs  # every endpoint in the references and the client is in the OpenAPI spec
 │   ├── lint-skills.mjs      # SKILL.md frontmatter and content rules
+│   ├── package-skills.mjs   # one ZIP per skill; with --tag, checks a release
 │   ├── check-shared.sh      # the bookla-merchant copies match
 │   └── validate-cursor.mjs  # Cursor manifest validator (from cursor/plugin-template)
 └── LICENSE                  # MIT (Cursor requires a permissive license)
 ```
 
-Some marketplaces read a manifest from a fixed path at the repo root, as Cursor does with `.cursor-plugin/`. Keep those root files as thin pointers into the provider's directory.
+Some marketplaces read a manifest from a fixed path at the repo root, as Cursor does with `.cursor-plugin/`, Claude Code with `.claude-plugin/` and Codex with `.agents/plugins/`. The Cursor and Antigravity plugins live in their own directories; the Claude Code and Codex plugin is the repo root, because its skills are the root `skills/` folder that `npx skills add` also reads.
 
 ## Shared skill
 
-Each plugin carries its own copy of the `bookla-merchant` skill (`<provider>/bookla/skills/bookla-merchant/SKILL.md`), because each marketplace packages only its own plugin directory. Edit all copies together. `scripts/check-shared.sh` fails if they differ.
+Each plugin in `cursor/` and `antigravity/` carries its own copy of the `bookla-merchant` skill (`<provider>/bookla/skills/bookla-merchant/SKILL.md`), because each marketplace packages only its own plugin directory. Edit all copies together. `scripts/check-shared.sh` fails if they differ.
 
-## Skills
-
-Agent Skills that help a coding agent add Bookla booking to a website: availability, guest booking, payment return, managing a booking, codes, add-ons, customer sign-in, memberships and gift cards. Each skill in `skills/` is a self-contained folder that works straight from GitHub. Sites built with them call the Bookla client API with a website key, which is safe to ship in browser code. One skill, `bookla-setup-business`, uses the Bookla merchant connector instead: it sets up the business in Bookla (services, schedules, prices) and makes the website key the others use.
-
-Install commands and the list of skills will be added with the first release.
-
-### Working on the skills
+## Working on the skills
 
 The API reference and the copy-in client live once, in `shared/`. Each skill gets copies, chosen in `skills.manifest.json`. Never edit a copy under `skills/<skill>/references/` or `skills/<skill>/assets/`: edit `shared/`, then rebuild.
 
@@ -88,11 +151,21 @@ npm run check:endpoints   # against the public OpenAPI spec (needs network acces
 
 `node scripts/check-endpoints.mjs --spec <file or URL>` checks against another copy of the spec. `evals/README.md` explains how the skills are tested with real agents and the booking smoke test.
 
+A new skill needs an entry in `skills.manifest.json`, a row in the skills table above, and a line in the next `CHANGELOG.md` section. The tests check the first two.
+
+### Releasing the skills
+
+1. Set the new version in `skills.manifest.json`, `.claude-plugin/plugin.json` and `.codex-plugin/plugin.json`. Claude Code and Codex offer an update only when the plugin version changes.
+2. Write the `CHANGELOG.md` section, `## [<version>] — <date>`.
+3. Merge to `main`, then push the tag: `git tag skills-v<version> && git push origin skills-v<version>`.
+
+The release workflow (`.github/workflows/release-skills.yml`) runs the checks, refuses the tag if a version or the changelog does not match, and publishes a GitHub release with one ZIP per skill. `npx skills add` and the plugin marketplaces read the default branch, so merging to `main` already ships the skills to them; the tag adds the ZIPs and the version.
+
 ## Adding a provider
 
 1. Create `<provider>/` with that marketplace's package format.
 2. Point the MCP config at `https://mcp.bookla.com/mcp`.
-3. Check how the client gets an OAuth client ID: a Client ID Metadata Document (as Antigravity does) or a fixed public client ID (as Cursor does). Either one must be enabled on the Bookla authorization server first. Dynamic client registration is not supported.
+3. Check how the client gets an OAuth client ID: a Client ID Metadata Document (as Antigravity and Claude Code do) or a fixed public client ID (as Cursor does). Either one must be enabled on the Bookla authorization server first. Dynamic client registration is not supported.
 4. Add a row to the table above.
 
 ## Support
