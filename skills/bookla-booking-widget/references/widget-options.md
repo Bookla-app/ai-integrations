@@ -191,7 +191,7 @@ The success and pending descriptions take `{{date}}`, `{{time}}` and `{{email}}`
 
 ## Where the docs page differs
 
-The docs page (`js-component`) shows the script at v1.6.2 and differs from the widget's source here. Follow this file.
+The docs page (`js-component`) differs from the widget's source here. Follow this file.
 
 | Docs page | The widget at 1.6.3 |
 |---|---|
