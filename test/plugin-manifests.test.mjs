@@ -133,8 +133,10 @@ test("every example prompt in the README is an eval case's prompt", () => {
   const section = readme.slice(readme.indexOf("### Try it"), readme.indexOf("### Update"));
   const examples = [...section.matchAll(/^- `([^`]+)`/gm)].map((m) => m[1]);
   assert.equal(examples.length, 3);
+  // A prompt quoted anywhere else in the README, as *"…"*, is an example prompt too.
+  const quoted = [...readme.matchAll(/\*"([^"]+)"\*/g)].map((m) => m[1]);
   const prompts = evalPrompts();
-  for (const example of examples) {
+  for (const example of [...examples, ...quoted]) {
     assert.ok(prompts.has(normalise(example)), `no eval case has the prompt: ${example}`);
   }
 });

@@ -12,7 +12,7 @@ Agent Skills that teach an AI agent to add online booking with Bookla: services 
 | `bookla-booking-website` | Builds a booking website, with a customer area where clients sign in with an emailed code when wanted. | A company ID and a website key. No connector. |
 | `bookla-setup-business` | Sets up the business in Bookla: services, staff, rooms and units, working hours, class and event schedules, prices and places. Hands the company ID and the service IDs to the two skills above, and a website key when the connector is signed in to the hosted server (Claude, or the Claude Code plugin). | The Bookla merchant connector. |
 
-The two website skills work without the merchant connector, in any agent: put the region (`eu` or `us`), the company ID and a website key in the project's env file, and the site calls the Bookla client API with them. A website key is made for browsers and safe to ship in a web page. Get one from the merchant connector (*"Create a website key for Downtown Studio"*) or through the API: see [API keys](https://docs.bookla.com/docs/development/api-keys/create).
+The two website skills work without the merchant connector, in any agent: put the region (`eu` or `us`), the company ID and a website key in the project's env file, and the site calls the Bookla client API with them. A website key is made for browsers and safe to ship in a web page. Ask the merchant connector for one, or make one through the API: see [API keys](https://docs.bookla.com/docs/development/api-keys/create).
 
 ### Install
 
