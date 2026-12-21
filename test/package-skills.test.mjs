@@ -62,6 +62,10 @@ test("the changelog section is found, and must be dated and not empty", () => {
   assert.match(changelogProblems(changelogSection(unreleased, "1.2.0"), "1.2.0").join("\n"), /still says Unreleased/);
   const empty = "## [1.2.0] — 2027-01-10\n\n## [1.1.0] — 2026-12-30\n- Old.\n";
   assert.match(changelogProblems(changelogSection(empty, "1.2.0"), "1.2.0").join("\n"), /section is empty/);
+  for (const heading of ["## [1.2.0]", "## [1.2.0] — TBD", "## [1.2.0] — not yet", "## [1.2.0] - 2027-01-10", "## [1.2.0] — 2027-1-10", "## [1.2.0] — 2027-01-10 (draft)", "## [1.2.0] — 2027-13-45"]) {
+    const problems = changelogProblems(changelogSection(`${heading}\n\n- New.\n`, "1.2.0"), "1.2.0");
+    assert.match(problems.join("\n"), /must be "## \[1\.2\.0\] — YYYY-MM-DD"/, heading);
+  }
 });
 
 /** A copy of the repo's skills, shared files, manifest, plugin manifests and changelog, to package and break. */

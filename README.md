@@ -156,7 +156,7 @@ A new skill needs an entry in `skills.manifest.json`, a row in the skills table 
 ### Releasing the skills
 
 1. Set the new version everywhere it lives: `skills.manifest.json`; `.claude-plugin/plugin.json` and `.codex-plugin/plugin.json` (Claude Code and Codex offer an update only when the plugin version changes); `metadata.version` in each `skills/<skill>/SKILL.md`; and in `shared/assets/bookla-client.ts`, the header's `Version <version>.` and `BOOKLA_CLIENT_VERSION`. Then run `npm run build` and `npm run check`, which fail while any of them differs.
-2. Write the `CHANGELOG.md` section, `## [<version>] — <date>`.
+2. Write the `CHANGELOG.md` section, `## [<version>] — YYYY-MM-DD` with the release date. A heading without a date, or with "Unreleased", stops the release.
 3. Merge to `main`, then push the tag: `git tag skills-v<version> && git push origin skills-v<version>`.
 
 The release workflow (`.github/workflows/release-skills.yml`) runs the checks, refuses the tag if a version or the changelog does not match, and publishes a GitHub release with one ZIP per skill. `npx skills add` and the plugin marketplaces read the default branch, so merging to `main` already ships the skills to them; the tag adds the ZIPs and the version.

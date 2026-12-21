@@ -8,7 +8,7 @@
 // skill upload asks for). The skills come from skills.manifest.json, which must list exactly the folders in
 // skills/. Every run also checks that both plugin manifests and the metadata.version of every SKILL.md
 // carry the version in skills.manifest.json (build-skills.mjs --check covers bookla-client.ts). With --tag,
-// the tag must be skills-v<version>, and CHANGELOG.md must have a "## [<version>] — <date>" section (not
+// the tag must be skills-v<version>, and CHANGELOG.md must have a "## [<version>] — YYYY-MM-DD" section (not
 // "Unreleased"), which is written to the notes file as the release notes. Needs the zip and unzip commands.
 
 import { execFileSync } from "node:child_process";
@@ -93,7 +93,13 @@ export function changelogSection(text, version) {
 export function changelogProblems(section, version) {
   if (section === null) return [`CHANGELOG.md has no "## [${version}]" section`];
   const problems = [];
-  if (/unreleased/i.test(section.heading)) problems.push(`CHANGELOG.md: "${section.heading}" still says Unreleased; write the release date`);
+  const dated = `## [${version}] — `;
+  const date = section.heading.startsWith(dated) ? section.heading.slice(dated.length) : "";
+  if (/unreleased/i.test(section.heading)) {
+    problems.push(`CHANGELOG.md: "${section.heading}" still says Unreleased; write the release date`);
+  } else if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
+    problems.push(`CHANGELOG.md: "${section.heading}" must be "## [${version}] — YYYY-MM-DD", with the release date`);
+  }
   if (!section.body) problems.push(`CHANGELOG.md: the ${version} section is empty`);
   return problems;
 }
