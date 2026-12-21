@@ -6,13 +6,12 @@
 ## Prompt
 
 ```text
-Set up my physiotherapy practice in Bookla (<test company>): 45-minute sessions at €60 with either of our two therapists, Laura and Marek. We're open Monday to Thursday 9:00–18:00 and Friday 9:00–14:00, and closed on <a Wednesday 1 to 2 weeks ahead, as a date> for a training day.
+Set up my physiotherapy practice in Bookla (<test company>): 45-minute sessions at €60 with either of our two therapists, Laura and Marek. We're open Monday to Thursday 9:00–18:00 and Friday 9:00–14:00, and closed on <a Wednesday 1 to 2 weeks ahead, as a date> for a training day. Clients must book at least 2 hours ahead, and can book up to 2 months ahead.
 ```
 
 ## Answers
 
 - Payment → "They pay after the session."
-- Notice, or how far ahead people can book → "At least 2 hours' notice, up to 2 months ahead."
 - The region → the test company's region.
 - What the website needs → "Just booking."
 - The plan → "Yes."

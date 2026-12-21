@@ -32,7 +32,7 @@ A service is bookable when a customer can see a free time and book it. Check eve
 | `flexible` | `duration`: a length the rules sell, such as the step |
 | `group` | `spots`: 1 |
 | `ticket` | `tickets` with every ticket at 1 (`{ <Adult ID>: 1, <Child ID>: 1 }`): an event is offered only when each ticket asked for has a place |
-| `days` | none. The dates answer lists single free days (counted in UTC). For the times, ask for a stay: `from` the check-in day's midnight in the company's zone, `to` that plus 24 hours per night; the answer is the whole stay, with its price |
+| `days` | none. The dates answer lists single free days (counted in UTC), starting with today. For the times, ask for a stay that starts **after today** (a listed day from tomorrow on, in the company's zone): `from` that day's midnight in the company's zone, `to` that plus 24 hours per night. A stay from today's midnight has already started and is never offered. The answer is the whole stay, with its price |
 
 A free time shows its price and, for classes and events, the places left. Show one or two to the user in the company's zone.
 
@@ -54,7 +54,7 @@ Go down the list for the service's type; the first item that fails is usually th
 | Times stop after some date | `availabilityPeriod`, a slot series' `until`, or a working hours rule's `end_time` | `get_service`, `list_slots`, `list_working_hours` |
 | No times today or tomorrow only | `bufferBefore` (the notice), or the classes have started | `get_service` |
 | No times on some days | A closing period | `list_closing_periods` |
-| Times shown but no price | The service has no `currency`, or no rule matches | `get_service`, `list_price_rules` |
+| Times shown but no price | The service has no `currency` | `get_service` |
 
 A fix to a record this run created is part of the plan. A fix to a record that existed before needs the user's yes for that record.
 
@@ -64,10 +64,10 @@ A fix to a record this run created is part of the plan. A fix to a record that e
 |---|---|
 | "Resource is not attached to service" (`create_slot`) | Link the resource to the service first, then create the slot. |
 | "Duration is required" (`create_slot`) | Pass `duration`. |
-| A currency is missing (`create_price_rule`) | `update_service_settings` with `currency` on the service you just created, then retry. |
 | "Access denied", or a permission message | The user's role cannot do this. Stop that part and tell the user. |
 | The connection is read-only | Follow "Read-only connection" in `SKILL.md`. |
-| The company is not granted | The connection covers other companies. The user reconnects and picks this one. |
+| The company is not granted (any tool) | The connection covers other companies. The user reconnects and selects this one on the consent screen. |
+| The company is not granted (`create_company`) | The connection is limited to chosen companies, which cannot create new ones. Either the user reconnects with "All companies, including ones you add later", or creates the company in the Bookla dashboard and reconnects selecting it. Then run this skill again. |
 | Anything else | Report it with the record it was for; don't retry in a loop. |
 
 ## By hand

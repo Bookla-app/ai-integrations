@@ -6,7 +6,7 @@
 ## Prompt
 
 ```text
-In Bookla (<test company>), set up our wine tasting evening on <a Friday 3 to 6 weeks ahead>, 19:00 to 21:30 in the Cellar Room. Standard tickets €45, Premium €70. 30 guests in total, at most 10 of them Premium. Guests pay online when they book.
+In Bookla (<test company>), set up our wine tasting evening on <a Friday 2 to 4 weeks ahead>, 19:00 to 21:30 in the Cellar Room. Standard tickets €45, Premium €70. 30 guests in total, at most 10 of them Premium. Guests pay online when they book.
 ```
 
 ## Answers

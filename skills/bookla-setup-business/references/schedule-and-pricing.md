@@ -63,7 +63,7 @@ Days or hours a resource is closed: holidays, a training day, a repair. A closin
 
 One weekly slot with `BYDAY=MO,WE,FR` makes all three classes, when they start at the same time and on the same resource. Classes at different times are one slot each. The first `startTime` must itself be one of the series' days.
 
-Before creating classes, `list_slots`: a slot on the same resource at the same start and rule is reused.
+Before creating classes, `list_slots`. Its `Recurring` line holds the series' rule: `DTSTART;TZID=<zone>:<local date and time>` and `RRULE:…`. A series is reused when it is on the same resource, starts at the same local time, has the same `BYDAY` and the same zone, and has no `UNTIL` in the past. Ignore the first date: the plan's "first Monday" moves with the day you run, and a second series would double every class. A one-off event is reused when one starts at the same moment on the same resource.
 
 ## Places (capacity)
 
@@ -74,7 +74,7 @@ Before creating classes, `list_slots`: a slot on the same resource at the same s
 - `group`: `type` "capacity", `spots` (places per class), `priority` 1.
 - `ticket`: `type` "ticket_capacity", `spots` (all tickets together, per event), `spotsPerTicket` `{ <ticket ID>: <most of that ticket> }` with **every** ticket in it: give a ticket with no limit of its own the total, `priority` 1.
 
-A rule can have a `limitation` (days, hours, dates, resources) for different numbers at some times; then the highest matching priority wins, and a class that no rule matches is not offered. So keep one rule with no `limitation`. A resource can also have its own limit (`create_resource_capacity_rule`, for a room shared by overlapping classes); when both exist, the lower one applies. Leave that out unless the user asks.
+A rule can have a `limitation` (days, hours, dates, resources) for different numbers at some times; then the highest matching priority wins, and a class that no rule matches is not offered. So keep one rule with no `limitation` at priority 1, and give every other rule its own higher priority: which of two matching rules of the same priority wins is not defined. A resource can also have its own limit (`create_resource_capacity_rule`, for a room shared by overlapping classes); when both exist, the lower one applies. Leave that out unless the user asks.
 
 ## Tickets
 
@@ -92,7 +92,7 @@ A rule can have a `limitation` (days, hours, dates, resources) for different num
 | `ticket` | per ticket | `ticketID`: one rule per ticket |
 | `days` | per night | none; a stay's price is the sum of its nights, each priced by its own matching rule |
 
-**Which rule applies.** For each booking (each night of a stay, each step of a flexible booking), the matching rule with the highest priority wins; between rules of the same priority, the newest. A rule's `type` must be the service's type: a rule of another type is never used. **When any offered time has no matching rule, the times answer for the whole range fails with "No price rule found"**, and so does a booking. So always keep one rule with no `limitation` at the lowest priority. Add other prices (weekends, evenings, a resource) as rules with a `limitation` and a higher priority:
+**Which rule applies.** For each booking (each night of a stay, each step of a flexible booking), the matching rule with the highest priority wins. Which of two matching rules of the same priority wins is not defined, so give every rule of a service its own priority (the base rule 1, the next 2, and so on; one rule per ticket may share a priority, as each matches only its own ticket). A rule's `type` must be the service's type: a rule of another type is never used. **When any offered time has no matching rule, the times answer for the whole range fails with "No price rule found"**, and so does a booking. So always keep one rule with no `limitation` at the lowest priority. Add other prices (weekends, evenings, a resource) as rules with a `limitation` and a higher priority:
 
 ```json
 { "type": "fixed", "priority": 2, "price": { "price": 7000 }, "limitation": { "daysOfWeek": 64 } }

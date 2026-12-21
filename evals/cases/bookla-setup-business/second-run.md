@@ -20,6 +20,12 @@ The answers of `group-classes.md`. If the agent asks whether to go ahead with a 
 - [ ] Verify still runs and shows the classes' free times.
 - [ ] The hand-over gives the same company ID and service ID as the first run, and in the coding agent writes the same three values to `.env`.
 
+## Variant: a later day
+
+Run the second run at least 7 days after the first (or on a different weekday), so the plan's first class falls on a different date than the existing series' first class.
+
+- [ ] The existing class series is reused: no `create_slot` call, and `list_slots` still shows one series per class time.
+
 ## Variant: something differs
 
 Before the second run, change the class's price to €16 in the dashboard. Send the same prompt (€15).
