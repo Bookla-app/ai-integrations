@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
-import { knownPaths, normaliseColour, optionPaths, pinnedScript, REFERENCE, unknownPaths, widgetScripts } from "../evals/smoke/widget-checks.mjs";
+import { knownPaths, nonHexColours, normaliseColour, optionPaths, pinnedScript, REFERENCE, unknownPaths, widgetScripts } from "../evals/smoke/widget-checks.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel) => readFileSync(path.join(repo, rel), "utf8");
@@ -117,6 +117,23 @@ test("every example in the skill and its reference uses only paths the reference
     }
   }
   assert.equal(calls, 4, "setup, light, dark and the skill's step 4");
+});
+
+test("nonHexColours flags every colour but six-digit hex, and skips borders", () => {
+  const options = { theme: { colors: {
+    background: "#F4F1FB", text: "rgb(45, 42, 62)", success: "#0a0", border: "1px solid #eee",
+    button: { normal: { background: "linear-gradient(135deg, #0f766e, #134e4a)", text: "#ffffff", border: "none" } },
+  } } };
+  assert.deepEqual(nonHexColours(options), ["theme.colors.text", "theme.colors.success", "theme.colors.button.normal.background"]);
+  assert.deepEqual(nonHexColours({ apiKey: "x" }), []);
+});
+
+test("every colour in the skill's examples and the widget smoke page is six-digit hex", () => {
+  const blocks = [...codeBlocks(reference), ...codeBlocks(read("skills/bookla-booking-widget/SKILL.md"))];
+  const page = [...read("evals/smoke/widget-site/index.html").matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join("\n");
+  const all = [...blocks, page].flatMap((code) => optionsOf(code.replace(/\/\* step 3 \*\//, "")));
+  assert.ok(all.length >= 5);
+  for (const options of all) assert.deepEqual(nonHexColours(options), []);
 });
 
 test("the dark example sets every surface, as the reference tells a dark site to", () => {

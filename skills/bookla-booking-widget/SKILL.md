@@ -29,7 +29,7 @@ The quickest route to online booking: put Bookla's ready-made widget on a page a
 
 The widget needs the **region** (`EU` or `US`, in capitals), the **company ID** and a **website key**.
 
-- **With the Bookla merchant connector** (tools such as `list_companies`): find the company with `list_companies` (ask which one if there are several). Reuse a key from `list_client_api_keys`; only when there is none, and after the user agrees, call `create_client_api_key` (name "Website"). Those are website keys. Read the services with `list_services` and the plugins with `list_enabled_plugins`.
+- **With the Bookla merchant connector** (tools such as `list_companies`): find the company with `list_companies` (ask which one if there are several). Reuse an active key from `list_client_api_keys`; only when there is none, and after the user agrees, call `create_client_api_key` (name "Website"). Those are website keys. Read the services with `list_services` and the plugins with `list_enabled_plugins`.
 - **Without it**: ask for the company ID and region. The key must be a website key: Bookla's dashboard cannot make one yet, so if the user has none, suggest connecting the Bookla merchant connector, which can. In a project, ask the user to write the key into the page's code where you leave `<website key>`, or into `.env` as `BOOKLA_API_KEY` for you to copy in; never ask for it in the chat.
 - In a chat with no project (a site builder), give the finished code with the region and company ID filled in. Fill in the key only when it came from the connector (`list_client_api_keys`, `create_client_api_key`), which gives website keys only: it is public by design. Otherwise leave `<website key>` and say where one comes from (the connector), and that a key from the dashboard's API keys page must not go in the page. Never print any other key.
 
@@ -41,7 +41,7 @@ The widget needs the **region** (`EU` or `US`, in capitals), the **company ID** 
 
 ### 3. Read the site's design and map it to the theme
 
-Read the site's CSS (custom properties in `:root`, `body`, headings, buttons, links, cards, inputs), or the builder's theme settings, or ask the user for the brand colour and font. Use the computed values, written literally (hex): never `var(--x)`.
+Read the site's CSS (custom properties in `:root`, `body`, headings, buttons, links, cards, inputs), or the builder's theme settings, or ask the user for the brand colour and font. Write every colour as six-digit hex (`#0f766e`): convert computed `rgb()` values and `#abc`, and use a gradient's main colour; never `var(--x)`, `rgb()` or a gradient (the reference says why).
 
 | From the site | To the widget's `theme` |
 |---|---|
@@ -81,7 +81,7 @@ Set all three button states and all four item states, not only `normal`. **On a 
 ```
 
 - **Which services.** A general booking page: `showServiceSelector: true`. A service's own page: `serviceId` with that service's ID, and no `showServiceSelector`. One of the two is required. Some of the services: `showServiceSelector: true` with `servicesConfig.services` listing each one; the list then shows only those, in that order, so renaming one service this way hides every service not listed.
-- **Language.** The widget has no translations: `localization.locale` sets only date and price formats. On a site in another language, set `locale` and write every string of the reference's Localization table in that language. On an English site, change only the strings the user asks for.
+- **Language.** The widget has no translations: `localization.locale` sets only date and price formats. On a site in another language, set `locale` and write every string of the reference's Localization table in that language, and tell the user that a few error messages stay in English (the reference lists them). On an English site, change only the strings the user asks for.
 - **Options the business needs**, from the plugins (`list_enabled_plugins`, or ask): `codeConfig: { enabled: true }` when it sells promo codes, gift cards or memberships; `addonsEnabled: true` with the Add-ons plugin; `termsEnabled: true` with `localization.terms` when the site has booking terms. Keep `guestEnabled` as it is (on).
 - Several pages: the same block on each, with that page's `serviceId`; or, in a project, one shared script file with the options and only the container and `serviceId` per page.
 
@@ -109,7 +109,7 @@ If the site sends a Content Security Policy (a header or a `<meta>` tag), add th
    ```
 
    A `serviceId` must be one of the IDs listed. Anything but "a website key" must come out of the page (rule 3); if it was committed to a shared or public repository, the user makes a new key.
-2. **Load the page and walk the widget** with a browser tool if you have one; otherwise serve the folder (`npx serve`, `python3 -m http.server`) and ask the user to click through. The services (or the pre-selected one) show; pick a day and a time; continue to the details step, and stop there (rule 5). The browser console shows no Bookla error. If the widget opens on "Failed to load available times" with only Reload, the day it opened on has no free times (`references/widget-options.md`, "What the widget does on its own"): it is not a bug in your code. For the check only, add `preselectedDate: new Date("<a day with free times>")`, walk the widget, then remove it; never ship a fixed date. Tell the user customers see that screen on days with no free times.
+2. **Load the page and walk the widget** with a browser tool if you have one; otherwise serve the folder (`npx serve`, `python3 -m http.server`) and ask the user to click through. The services (or the pre-selected one) show; pick a day and a time; continue to the details step, and stop there (rule 5). The browser console shows no Bookla error. If the widget opens on "Failed to load available times" with only Reload, the day it opened on has no free times (`references/widget-options.md`, "What the widget does on its own"): it is not a bug in your code. For the check only, add `preselectedDate: new Date("<a day with free times>T00:00:00")` (local time; a date-only string is UTC and opens on the day before west of UTC), walk the widget, then remove it; never ship a fixed date. Tell the user customers see that screen on days with no free times.
 3. **Check the theme against the site:** with the browser tool, compare the computed `background-color` and `color` of `.bkl-widget`, and the `background-color` of the primary button once a time is chosen, with the site's values from step 3.
 
 Finish with a short report: where the widget is, the pinned version, the theme mapping (site value → theme path), the options set, the CSP change if any, what was verified, and what the user still checks (a booking with their yes; a paid service in Wix, `references/site-builders.md`).

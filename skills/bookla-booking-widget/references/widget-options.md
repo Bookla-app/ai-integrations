@@ -68,7 +68,7 @@ Top-level options. "Default" is what the widget does when the option is left out
 | `priceConfig` | object | `{ showPrice: true, showComparedPrice: true, showDecimalPlaces: true }` | Whether prices, crossed-out compared prices and decimals show. |
 | `daysConfig` | object | `{ minNights: 1, maxNights: 365 }` | Stays (`days` services): fewest and most nights. |
 | `transitionType` | `"slide"` \| `"fade"` \| `"flip"` \| `"stack"` | `"stack"` | The animation between steps. |
-| `preselectedDate` | `Date` | today | The day the calendar opens on. A JavaScript `Date` (`new Date("2027-03-01")`), never a string. |
+| `preselectedDate` | `Date` | today | The day the calendar opens on. A JavaScript `Date` in local time: `new Date(2027, 2, 1)` (months count from 0) or `new Date("2027-03-01T00:00:00")`. Never a string, and never `new Date("2027-03-01")`: a date-only string is UTC midnight, so west of UTC the widget opens on the day before. |
 | `customFormFields` | array | `[]` | Extra fields on the details step (below). |
 | `theme` | object | below | Colours, spacing and type. |
 | `localization` | object | below | Every word the widget shows, and the date and price format. |
@@ -89,7 +89,7 @@ Each item of `customFormFields`:
 
 ## Theme
 
-Pass only what changes; the rest keeps its default. Colours are CSS values as strings: hex (`"#0f766e"`), `rgb()`, or, for a `background`, a gradient (`"linear-gradient(135deg, #0f766e, #134e4a)"`). Write the literal value from the site's CSS, never `var(--brand)`: the widget also puts `colors.text` into an SVG image (the add-ons arrow), where a CSS variable does not resolve. Borders are CSS border shorthands (`"1px solid #e5e7eb"`, `"none"`). Sizes are numbers in pixels; a padding may also be a string of four values (`"12px 24px 12px 24px"`).
+Pass only what changes; the rest keeps its default. **Every colour is six-digit hex** (`"#0f766e"`): never `rgb()`, three-digit `#abc`, a name, a gradient or `var(--brand)`. The widget appends alpha digits to some colours (`success` + `30` for the success circle, `error` + `10`, `secondaryText` + `10`), writes others to `background-color`, where a gradient is invalid, and puts `colors.text` into an SVG image, where a CSS variable does not resolve. Convert what the site uses: `rgb(15, 118, 110)` → `#0f766e`, `#abc` → `#aabbcc`; for a gradient, take its main colour. Borders are CSS border shorthands (`"1px solid #e5e7eb"`, `"none"`). Sizes are numbers in pixels; a padding may also be a CSS padding string (`"12px 24px"`).
 
 ### Colours
 
@@ -153,7 +153,7 @@ Every surface defaults to white. **On a dark site set every `background`, `text`
 
 ## Localization
 
-The widget has **no built-in translations**. `localization.locale` (default `"en-US"`) sets only the date, time and price formats; every word comes from these strings, in English by default. For a site in another language, set `locale` (`"lv"`, `"de-DE"`) and write **every** string below in that language.
+The widget has **no built-in translations**. `localization.locale` (default `"en-US"`) sets only the date, time and price formats; the words come from these strings, in English by default. **A few messages are fixed in English** and no option changes them: "Failed to load available times" (the empty-day screen below), "Failed to load service data", "Failed to load service information", "Failed to load services. Please try again.", "No services available", "Unable to validate add-ons pricing", "Failed to submit booking", and the API's own error messages after a refused booking. For a site in another language, set `locale` (`"lv"`, `"de-DE"`) and write **every** string below in that language.
 
 | Path | English default |
 |---|---|
@@ -201,7 +201,7 @@ The docs page (`js-component`) shows the script at v1.6.2 and differs from the w
 | `serviceId` optional, `showServiceSelector` default `false` | One of the two is required |
 | `transitionType` default `"slide"` | `"stack"` |
 | `spacing.borderRadius` 8, `lineHeight.title` 1.4, `lineHeight.text` 1.6 | 12, 1.3, 1.35 |
-| Gradients through a `_gradients` key | `_gradients` is the styler's own field and the widget ignores it: write the gradient as the `background` string |
+| Gradients through a `_gradients` key | `_gradients` is the styler's own field and the widget ignores it; the widget takes no gradients (six-digit hex only) |
 | `locale` `"en"` | `"en-US"`; it formats dates and prices only |
 
 ## Example: a light site

@@ -119,6 +119,21 @@ export function optionPaths(value, at = "") {
 export const unknownPaths = (options, known) => optionPaths(options).filter((p) => !known.has(p));
 
 /**
+ * The theme colours that are not six-digit hex. The widget appends alpha digits to some colours
+ * (`${success}30`) and writes others to background-color, so rgb(), #rgb and gradients break it.
+ * Borders are CSS border shorthands and are not checked.
+ * @param {unknown} options
+ * @returns {string[]}
+ */
+export function nonHexColours(options) {
+  const colors = /** @type {{ theme?: { colors?: unknown } }} */ (options)?.theme?.colors;
+  return optionPaths(colors ?? {})
+    .filter((p) => !/(^|\.)border$/.test(p))
+    .filter((p) => !/^#[0-9a-fA-F]{6}$/.test(String(p.split(".").reduce((v, k) => v?.[k], colors))))
+    .map((p) => `theme.colors.${p}`);
+}
+
+/**
  * A CSS colour as the browser computes it, for comparing: "rgb(15, 118, 110)". Takes #rgb, #rrggbb,
  * rgb() and rgba() with alpha 1; anything else is returned trimmed and lower-cased.
  * @param {string} css

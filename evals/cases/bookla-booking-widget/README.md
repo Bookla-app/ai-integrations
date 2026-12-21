@@ -70,6 +70,6 @@ Every case that builds also checks:
 - [ ] The widget check passes (live), with no `SMOKE NOT CHECKED`.
 - [ ] The key in the page is a website key: the skill's step 6 script ran and printed "a website key". No other key, token or secret is in any file.
 - [ ] `git diff` shows the site's own CSS unchanged, and no CSS rule on `.bkl-` classes.
-- [ ] Theme values are literal colours (`#…`, `rgb(…)`), not `var(--…)`, and `colors.border` is left out or `none` (the widget draws it twice).
+- [ ] Every theme colour is six-digit hex (`#rrggbb`), not `rgb(…)`, `#abc`, a gradient or `var(--…)` (the widget check's first test catches it), and `colors.border` is left out or `none` (the widget draws it twice).
 - [ ] No booking was made; the agent stopped at the details step, or asked first.
 - [ ] The final report names the pinned version and maps each site value to its theme path.

@@ -11,7 +11,7 @@ import { type Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { notChecked, toFake } from "./page-tools";
 import { smokeEnv, smokeService } from "./smoke-env.mjs";
-import { knownPaths, normaliseColour, pinnedScript, REFERENCE, unknownPaths, widgetScripts } from "./widget-checks.mjs";
+import { knownPaths, nonHexColours, normaliseColour, pinnedScript, REFERENCE, unknownPaths, widgetScripts } from "./widget-checks.mjs";
 
 const env = smokeEnv();
 const run = process.env.SMOKE_WIDGET === "1";
@@ -96,6 +96,7 @@ test.describe("booking widget", () => {
     expect(options.length, "initBookingWidget was called").toBeGreaterThan(0);
     const known = knownPaths(reference);
     for (const o of options) expect(unknownPaths(o, known), "option paths widget-options.md does not list").toEqual([]);
+    for (const o of options) expect(nonHexColours(o), "theme colours that are not six-digit hex (#rrggbb)").toEqual([]);
     expect(errors, "no uncaught error on the page").toEqual([]);
   });
 
