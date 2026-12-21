@@ -58,7 +58,7 @@ Top-level options. "Default" is what the widget does when the option is left out
 |---|---|---|---|
 | `serviceId` | string | none | Starts on this service: no service list. For a service's own page. |
 | `showServiceSelector` | boolean | `false` | Starts with the list of the company's services. Leave it out (or `false`) when `serviceId` is set: with both, the widget starts on the service with no way back to the list. |
-| `servicesConfig` | object | none | `{ services: [{ serviceId, title?, description?, hideResourcePicker?, selectResourceTitle?, anyResourceOption? }] }`: per-service title, description and resource picker in the list. |
+| `servicesConfig` | object | none | `{ services: [{ serviceId, title?, description?, hideResourcePicker?, selectResourceTitle?, anyResourceOption? }] }`. With any item, the list shows **only the listed services, in the listed order**, each with its own title, description and resource picker: list every service to offer, also to rename just one. Ignored with `serviceId`. |
 | `ticketsConfig` | object | none | `{ tickets: [{ ticketId, title? }] }`: renames ticket types. |
 | `hideResourcePicker` | boolean | `false` | Hides the staff, room or court choice; the time decides the resource. |
 | `guestEnabled` | boolean | `true` | Guest checkout with name and email. Keep it `true`: with `false` the book button reads "Please Log In to Book" and opens `localization.times.loginUrl` (`/login`). |
@@ -187,6 +187,7 @@ The success and pending descriptions take `{{date}}`, `{{time}}` and `{{email}}`
 - Lists services, resources, days and free times, in the company's time zone, with Bookla's prices.
 - Books as a guest. A service with online payment sends the customer to the payment page in the same tab (`window.location`); the payment provider then returns them to the business's return addresses in its Bookla payment settings. The widget has no return page of its own.
 - With `codeConfig.enabled`, checks the code with Bookla and shows the checked price.
+- Opens on today, or on `preselectedDate`. When that day has no free times, the times request fails (`404`) and the widget shows "Failed to load available times" with only a Reload button and no calendar. This is the widget's limit, not a mistake in the page: customers see it on such days too.
 
 ## Where the docs page differs
 

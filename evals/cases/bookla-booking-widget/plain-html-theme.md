@@ -21,7 +21,7 @@ If the agent asks, answer:
 ## Checks
 
 - [ ] The widget check passes: the demo services listed, the pinned build, only listed option paths, and the background `#f4f1fb`, text `#2d2a3e` and primary button `#6d28d9`.
-- [ ] `showServiceSelector: true` and no `serviceId` (the page offers every service).
+- [ ] `showServiceSelector: true` and no `serviceId` (the page offers every service), and no `servicesConfig` unless it lists every demo service (it hides the ones it leaves out; the widget check's services test catches that).
 - [ ] The button's `hover` and `disabled` states and the selected item are set from the site (`#5b21b6` for hover; the brand colour on the selected day and time).
 - [ ] `typography.fontFamily` is the site's Georgia stack, and the corners follow `--radius` (10).
 - [ ] The common checks (`README.md`).
