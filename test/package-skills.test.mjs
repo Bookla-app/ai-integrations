@@ -40,12 +40,15 @@ test("SKILL.md at the top, another folder, a missing SKILL.md or a .DS_Store fai
 });
 
 test("the tag must be skills-v<version>, and every version must match", () => {
-  const ok = { tag: "skills-v1.2.0", manifestVersion: "1.2.0", pluginVersions: { a: "1.2.0", b: "1.2.0" } };
+  const ok = { tag: "skills-v1.2.0", manifestVersion: "1.2.0", versions: { a: "1.2.0", b: "1.2.0" } };
   assert.deepEqual(releaseVersionProblems(ok), []);
   assert.match(releaseVersionProblems({ ...ok, tag: "v1.2.0" }).join("\n"), /must start with skills-v/);
   assert.match(releaseVersionProblems({ ...ok, tag: "skills-v1.2.1" }).join("\n"), /does not match skills\.manifest\.json version 1\.2\.0/);
-  assert.match(releaseVersionProblems({ ...ok, pluginVersions: { a: "1.2.0", b: "1.1.0" } }).join("\n"), /^b: version "1\.1\.0"/);
-  assert.match(releaseVersionProblems({ ...ok, pluginVersions: { a: undefined } }).join("\n"), /^a: version undefined/);
+  assert.match(releaseVersionProblems({ ...ok, versions: { a: "1.2.0", b: "1.1.0" } }).join("\n"), /^b: version "1\.1\.0"/);
+  assert.match(releaseVersionProblems({ ...ok, versions: { a: undefined } }).join("\n"), /^a: version undefined/);
+  // Without a tag, only the files are checked.
+  assert.deepEqual(releaseVersionProblems({ manifestVersion: "1.2.0", versions: { a: "1.2.0" } }), []);
+  assert.equal(releaseVersionProblems({ manifestVersion: "1.2.0", versions: { a: "1.1.0" } }).length, 1);
 });
 
 test("the changelog section is found, and must be dated and not empty", () => {
@@ -115,6 +118,21 @@ test("a release is refused for a wrong tag, an undated changelog or a plugin ver
   await writeFile(codex, JSON.stringify({ ...JSON.parse(await readFile(codex, "utf8")), version: "0.0.1" }));
   result = await packageSkills({ root, out: await tempDir(), tag: `skills-v${version}` });
   assert.match(result.errors.join("\n"), /\.codex-plugin\/plugin\.json: version "0\.0\.1"/);
+});
+
+test("a SKILL.md left at an old metadata.version is refused, with or without a tag", async () => {
+  const root = await fixture();
+  await dated(root);
+  const version = JSON.parse(await readFile(path.join(root, "skills.manifest.json"), "utf8")).version;
+  const skill = path.join(root, "skills/bookla-booking-flow/SKILL.md");
+  const text = await readFile(skill, "utf8");
+  assert.ok(text.includes(`version: "${version}"`), "the fixture's SKILL.md carries the version");
+  await writeFile(skill, text.replace(`version: "${version}"`, 'version: "0.0.9"'));
+  for (const tag of [undefined, `skills-v${version}`]) {
+    const result = await packageSkills({ root, out: await tempDir(), tag });
+    assert.match(result.errors.join("\n"), /skills\/bookla-booking-flow\/SKILL\.md metadata\.version: version "0\.0\.9" does not match/);
+    assert.deepEqual(result.zips, []);
+  }
 });
 
 test("a skill folder missing from the manifest, or a symlink in a skill, is refused", async () => {

@@ -61,10 +61,13 @@ test("the Codex plugin carries the skills only, from a marketplace Codex 0.179 i
   assert.equal(typeof entry.category, "string");
 });
 
-test("one version: skills.manifest.json and both plugin manifests agree", () => {
+test("one version: skills.manifest.json, both plugin manifests and every SKILL.md agree", () => {
   const version = json("skills.manifest.json").version;
   assert.equal(json(".claude-plugin/plugin.json").version, version);
   assert.equal(json(".codex-plugin/plugin.json").version, version);
+  for (const skill of skillFolders()) {
+    assert.match(text(`skills/${skill}/SKILL.md`), new RegExp(`^  version: "${version.replaceAll(".", "\\.")}"$`, "m"), skill);
+  }
   assert.match(text("CHANGELOG.md"), new RegExp(`^## \\[${version.replaceAll(".", "\\.")}\\]`, "m"));
 });
 

@@ -10,7 +10,7 @@ Agent Skills that teach an AI agent to add online booking with Bookla: services 
 |---|---|---|
 | `bookla-booking-flow` | Adds booking to an existing website, page, component or app: a service picker, free times, a guest checkout with payment, the confirmation and a manage-booking page. | A company ID and a website key. No connector. |
 | `bookla-booking-website` | Builds a booking website, with a customer area where clients sign in with an emailed code when wanted. | A company ID and a website key. No connector. |
-| `bookla-setup-business` | Sets up the business in Bookla: services, staff, rooms and units, working hours, class and event schedules, prices and places. Hands the company ID, the service IDs and a website key to the two skills above. | The Bookla merchant connector. |
+| `bookla-setup-business` | Sets up the business in Bookla: services, staff, rooms and units, working hours, class and event schedules, prices and places. Hands the company ID and the service IDs to the two skills above, and a website key when the connector is signed in to the hosted server (Claude, or the Claude Code plugin). | The Bookla merchant connector. |
 
 The two website skills work without the merchant connector, in any agent: put the region (`eu` or `us`), the company ID and a website key in the project's env file, and the site calls the Bookla client API with them. A website key is made for browsers and safe to ship in a web page. Get one from the merchant connector (*"Create a website key for Downtown Studio"*) or through the API: see [API keys](https://docs.bookla.com/docs/development/api-keys/create).
 
@@ -30,7 +30,7 @@ It asks which skills and which agents to install for, and installs into the curr
 |---|---|
 | Claude Code | `claude plugin marketplace add Bookla-app/ai-integrations`, then `claude plugin install bookla@bookla`. The `bookla` plugin carries the three skills and the Bookla merchant MCP server. |
 | Codex | `codex plugin marketplace add Bookla-app/ai-integrations`, then `codex plugin add bookla@bookla`. The plugin carries the three skills; connect the merchant MCP server separately (below). |
-| Claude app (web and desktop) | Download a skill's ZIP from the [latest release](https://github.com/Bookla-app/ai-integrations/releases/latest), for example [`bookla-booking-website.zip`](https://github.com/Bookla-app/ai-integrations/releases/latest/download/bookla-booking-website.zip). In Claude, open **Customize → Skills**, choose **+ → Upload a skill** and pick the ZIP. Code execution must be on. |
+| Claude app (web and desktop) | Download a skill's ZIP from the [latest release](https://github.com/Bookla-app/ai-integrations/releases/latest), for example [`bookla-booking-website.zip`](https://github.com/Bookla-app/ai-integrations/releases/latest/download/bookla-booking-website.zip). In Claude, open **Plugins** in the sidebar ([claude.ai/plugins](https://claude.ai/plugins)), choose **Add → Upload plugin** and pick the ZIP. If you still see **Customize** instead, open **Customize → Skills** and choose **+ → + Create skill → Upload a skill**. Code execution must be on. |
 
 ChatGPT lets Business, Enterprise and Edu workspaces upload skills. These ZIPs have not been tested there yet.
 
@@ -42,7 +42,7 @@ Only `bookla-setup-business` needs it. It signs in to the merchant's Bookla acco
 |---|---|
 | Claude (web, desktop, mobile) | **Settings → Connectors → Bookla → Connect**. See [Bookla for Claude](https://docs.bookla.com/docs/claude). |
 | Claude Code | The `bookla` plugin adds the server: run `/mcp`, choose `plugin:bookla:bookla` and sign in. If Claude Code is signed in with a Claude account that has the Bookla connector, the connector works too. |
-| Other agents | The local [`@bookla-app/mcp`](https://www.npmjs.com/package/@bookla-app/mcp) package with a merchant API key, as in [Bookla MCP server](#bookla-mcp-server). |
+| Other agents | The local [`@bookla-app/mcp`](https://www.npmjs.com/package/@bookla-app/mcp) package with a merchant API key, as in [Bookla MCP server](#bookla-mcp-server). It can set up the business, but it cannot list or make website keys: Bookla refuses API keys on those routes. Get the website key from the Claude connector, or from the API while signed in as the merchant ([API keys](https://docs.bookla.com/docs/development/api-keys/create)). |
 
 ### Try it
 
@@ -155,7 +155,7 @@ A new skill needs an entry in `skills.manifest.json`, a row in the skills table 
 
 ### Releasing the skills
 
-1. Set the new version in `skills.manifest.json`, `.claude-plugin/plugin.json` and `.codex-plugin/plugin.json`. Claude Code and Codex offer an update only when the plugin version changes.
+1. Set the new version everywhere it lives: `skills.manifest.json`; `.claude-plugin/plugin.json` and `.codex-plugin/plugin.json` (Claude Code and Codex offer an update only when the plugin version changes); `metadata.version` in each `skills/<skill>/SKILL.md`; and in `shared/assets/bookla-client.ts`, the header's `Version <version>.` and `BOOKLA_CLIENT_VERSION`. Then run `npm run build` and `npm run check`, which fail while any of them differs.
 2. Write the `CHANGELOG.md` section, `## [<version>] — <date>`.
 3. Merge to `main`, then push the tag: `git tag skills-v<version> && git push origin skills-v<version>`.
 

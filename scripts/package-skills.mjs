@@ -6,17 +6,19 @@
 //
 // A ZIP holds one top-level folder named after the skill, with SKILL.md in it (the layout the Claude app's
 // skill upload asks for). The skills come from skills.manifest.json, which must list exactly the folders in
-// skills/. With --tag, the tag must be skills-v<version>, the version in skills.manifest.json and in both
-// plugin manifests must be that version, and CHANGELOG.md must have a "## [<version>] — <date>" section
-// (not "Unreleased"), which is written to the notes file as the release notes. Needs the zip and unzip
-// commands.
+// skills/. Every run also checks that both plugin manifests and the metadata.version of every SKILL.md
+// carry the version in skills.manifest.json (build-skills.mjs --check covers bookla-client.ts). With --tag,
+// the tag must be skills-v<version>, and CHANGELOG.md must have a "## [<version>] — <date>" section (not
+// "Unreleased"), which is written to the notes file as the release notes. Needs the zip and unzip commands.
 
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { lstat, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parse as parseYaml } from "yaml";
 import { readManifest } from "./build-skills.mjs";
+import { splitFrontmatter } from "./lint-skills.mjs";
 
 export const TAG_PREFIX = "skills-v";
 export const PLUGIN_MANIFESTS = [".claude-plugin/plugin.json", ".codex-plugin/plugin.json"];
@@ -43,18 +45,22 @@ export function zipLayoutProblems(entries, skill) {
 }
 
 /**
- * Checks that a release tag and every version in the repository agree.
- * @param {{ tag: string, manifestVersion: string, pluginVersions: Record<string, unknown> }} input
+ * Checks that every version in the repository, and the release tag when there is one, agree with
+ * skills.manifest.json.
+ * @param {{ tag?: string, manifestVersion: string, versions: Record<string, unknown> }} input
+ *   versions: each file that carries the version (a plugin manifest, a SKILL.md) and the version it has.
  * @returns {string[]} Problems.
  */
-export function releaseVersionProblems({ tag, manifestVersion, pluginVersions }) {
+export function releaseVersionProblems({ tag, manifestVersion, versions }) {
   const problems = [];
-  if (!tag.startsWith(TAG_PREFIX)) {
+  if (tag === undefined) {
+    // No tag: only the files.
+  } else if (!tag.startsWith(TAG_PREFIX)) {
     problems.push(`tag "${tag}" must start with ${TAG_PREFIX}`);
   } else if (tag.slice(TAG_PREFIX.length) !== manifestVersion) {
     problems.push(`tag "${tag}" does not match skills.manifest.json version ${manifestVersion}`);
   }
-  for (const [file, version] of Object.entries(pluginVersions)) {
+  for (const [file, version] of Object.entries(versions)) {
     if (version !== manifestVersion) {
       problems.push(`${file}: version ${JSON.stringify(version)} does not match skills.manifest.json version ${manifestVersion}`);
     }
@@ -125,16 +131,26 @@ export async function packageSkills({ root, out, tag, notesFile }) {
   for (const name of folders) if (!listed.includes(name)) errors.push(`skills/${name} is not in skills.manifest.json`);
   for (const name of listed) if (!folders.includes(name)) errors.push(`skills.manifest.json lists ${name}, which has no folder in skills/`);
 
-  if (tag !== undefined) {
-    const pluginVersions = {};
-    for (const file of PLUGIN_MANIFESTS) {
-      try {
-        pluginVersions[file] = JSON.parse(await readFile(path.join(root, file), "utf8")).version;
-      } catch (err) {
-        errors.push(`${file}: ${err.message}`);
-      }
+  const versions = {};
+  for (const file of PLUGIN_MANIFESTS) {
+    try {
+      versions[file] = JSON.parse(await readFile(path.join(root, file), "utf8")).version;
+    } catch (err) {
+      errors.push(`${file}: ${err.message}`);
     }
-    errors.push(...releaseVersionProblems({ tag, manifestVersion: manifest.version, pluginVersions }));
+  }
+  for (const skill of listed.filter((name) => folders.includes(name))) {
+    const file = `skills/${skill}/SKILL.md`;
+    try {
+      const { frontmatter } = splitFrontmatter(await readFile(path.join(root, file), "utf8"));
+      versions[`${file} metadata.version`] = frontmatter === null ? undefined : parseYaml(frontmatter)?.metadata?.version;
+    } catch (err) {
+      errors.push(`${file}: ${err.message}`);
+    }
+  }
+  errors.push(...releaseVersionProblems({ tag, manifestVersion: manifest.version, versions }));
+
+  if (tag !== undefined) {
     const changelog = existsSync(path.join(root, "CHANGELOG.md")) ? await readFile(path.join(root, "CHANGELOG.md"), "utf8") : "";
     const section = changelogSection(changelog, manifest.version);
     const changelogErrors = changelogProblems(section, manifest.version);
