@@ -94,7 +94,7 @@ Read `references/client-login.md` ("Emailed code"). Two steps on one screen: the
 
 ### 6. Stay signed in, and sign out
 
-- Every account page checks `bookla.auth.isSignedIn()` first. Without tokens it shows the sign-in form, or sends the customer there and back.
+- Every account page checks `bookla.auth.isSignedIn()` first (with the site's own accounts, step 9.2 comes before it). Without tokens it shows the sign-in form, or sends the customer there and back.
 - The client refreshes the access token (24 hours) before it runs out, and once after a `401`, with the refresh token (30 days). A `401` after that means the sign-in ended and the client has forgotten the pair: show the sign-in form, keep what the customer was doing, and never loop.
 - **Sign out** calls `bookla.auth.signOut()`, which ends the pair on the server and forgets it, then goes to the site's public page. With the site's own accounts, its own sign-out does both.
 
@@ -120,9 +120,9 @@ A guest booking shows in My bookings after the emailed-code sign-in when it was 
 
 Read `references/client-login.md`, "Your own accounts".
 
-1. **A server route** of the site, behind its own session, answers the signed-in user's Bookla token pair: it calls `POST /client/auth/login` with the backend key and `{ companyID, externalUserID, email }`, and answers with `Cache-Control: no-store`. `externalUserID` is the user's stable ID in the site, never the email.
-2. **After the site's sign-in**, the page fetches that route once and calls `bookla.auth.setTokens(tokens)`. From then on the client refreshes the pair itself; fetch a new pair only when the page has none.
-3. **The site's sign-out** also calls `bookla.auth.signOut()`. When another user signs in on the same browser, sign the first one out of Bookla before setting the new pair.
+1. **A server route** of the site, behind its own session, answers the signed-in user's ID and Bookla token pair: it calls `POST /client/auth/login` with the backend key and `{ companyID, externalUserID, email }`, and answers `{ userID, tokens }` with `Cache-Control: no-store`, or `401` and nothing else without a session. `externalUserID` is the user's stable ID in the site, never the email.
+2. **Tie the pair to the site's session**, on every load of an account page and before any Bookla call: ask the site's server who is signed in, and keep the site's user ID next to the pair. No one: `bookla.auth.signOut()` and show the site's sign-in, nothing of the customer's. The user stored with the pair: go on; the client refreshes it. Anyone else, or no pair: `bookla.auth.signOut()`, fetch a new pair from the route, `bookla.auth.setTokens(tokens)`, and store the user's ID with it. The site's session can end, or another user sign in, without the page knowing.
+3. **The site's sign-out** also calls `bookla.auth.signOut()`.
 4. The backend key is read only in that server route, from the server's env (rule 11). Step 10.6 checks it.
 
 ### 10. Verify

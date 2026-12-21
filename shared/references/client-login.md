@@ -137,10 +137,14 @@ When the site has its own user accounts, its **backend** signs the user in to Bo
 It answers the same token pair as the emailed code. `externalUserID` is the user's ID in the site's own system: Bookla finds or creates the customer by it.
 
 - The backend key is a standard API key with the `company.client.login` permission. It can sign in **any** customer of the business, so it lives only in server code, in a server-only env variable such as `BOOKLA_BACKEND_KEY` (no `NEXT_PUBLIC_`, `VITE_` or `PUBLIC_` prefix). Never in the browser, never in this client, never in the chat.
-- Call it only for a user the site's own sign-in has already checked, from a route of the site that answers only that signed-in user (its session cookie), with `Cache-Control: no-store`.
+- Call it only for a user the site's own sign-in has already checked, from a route of the site that answers only that signed-in user (its session cookie), with `Cache-Control: no-store`: `{ userID, tokens }` with the site's user ID, and `401` with nothing else when no one is signed in.
 - `externalUserID` is the user's own, stable ID in the site, not the email (emails change). Bookla finds the customer by it alone, so bookings the person made earlier as a guest are on another customer record and do not show; their manage links keep working.
-- Pass the pair to the page and give it to the client with `bookla.auth.setTokens(tokens)`. From then on the page refreshes the pair itself (the refresh token is the only credential the refresh needs). When the site's own sign-out runs, call `bookla.auth.signOut()` too; when another user signs in on the same browser, sign the first one out of Bookla before setting the new pair.
-- A body that is not JSON answers `400`. Every other failure answers `500`: a wrong key, a key without the permission, a missing field. Log the status, never the key or the body.
+- **Tie the pair to the site's session.** The pair lives 30 days in the browser, while the site's session can end without the page knowing (it expires, the server restarts, the browser drops the cookie, the user signs out in another tab), and then another user can sign in on the same browser. So on every load of an account page, before any Bookla call, ask the site's server who is signed in (its own session check, such as a `/me` route, or the page's server render), and keep the site's user ID next to the pair (for example under `bookla.user`):
+  - No one: `bookla.auth.signOut()` (it ends and forgets any stored pair) and show the site's sign-in, nothing of the customer's.
+  - The user stored with the pair: go on with it. The client refreshes it itself.
+  - Anyone else, or no pair: `bookla.auth.signOut()`, then fetch a new pair from the route, give it to the client with `bookla.auth.setTokens(tokens)`, and store the user's ID with it.
+- When the site's own sign-out runs, call `bookla.auth.signOut()` too.
+- A wrong or disabled key answers `401`. A body that cannot be read answers `400`. Every other failure answers `500`: a key without the permission, a missing field. Log the status, never the key or the body.
 - A website key is refused on this route (`403 client_key_route_not_allowed`), which is why the copy-in client has no method for it.
 
 A server route, in Node (any framework works the same way):
@@ -153,7 +157,8 @@ const res = await fetch(`https://${process.env.BOOKLA_REGION}.bookla.com/api/v1/
   body: JSON.stringify({ companyID: process.env.BOOKLA_COMPANY_ID, externalUserID: String(user.id), email: user.email }),
 });
 if (!res.ok) throw new Error(`Bookla sign-in failed with ${res.status}`);
-const tokens = await res.json(); // { accessToken, refreshToken, expiresIn, expiresAt }: answer it to this user only
+const tokens = await res.json(); // { accessToken, refreshToken, expiresIn, expiresAt }
+// Answer { userID: String(user.id), tokens } to this user only, with Cache-Control: no-store.
 ```
 
 ## Outseta members

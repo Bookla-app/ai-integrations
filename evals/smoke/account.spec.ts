@@ -237,6 +237,18 @@ test.describe("customer account", () => {
         timesAnswers.push({ at: Date.now(), starts: Object.values(body.times ?? {}).flat().map((t) => (t as { startTime: string }).startTime) });
       }
     });
+    // The order of events: the move's answer, then the page's reads of the booking.
+    let seq = 0;
+    let movedAt = 0;
+    const reads: number[] = [];
+    const isRead = (path: string) =>
+      /\/client\/bookings$/.test(path) || path.endsWith(`/client/bookings/${booked.id}`) || (path.includes("/bookings/access/") && path.endsWith(`/${encodeURIComponent(booked.accessToken!)}`));
+    page.on("response", (r) => {
+      if (r.request().method() === "PATCH" && new URL(r.url()).pathname.endsWith(`/client/bookings/${booked.id}/reschedule`)) movedAt = ++seq;
+    });
+    page.on("request", (r) => {
+      if (r.method() === "GET" && isRead(new URL(r.url()).pathname)) reads.push(++seq);
+    });
     await signIn(page, email);
     const place = await openBooking(page, booked.id, "reschedule");
     const start = place.getByTestId("reschedule").filter({ visible: true }).first();
@@ -259,13 +271,19 @@ test.describe("customer account", () => {
     expect(timesAnswers.some((a) => a.at >= picked && a.starts.includes(startTime)), "the day's times were fetched again after the choice, before the move").toBe(true);
     await expect.poll(async () => (await api.guestBooking.get(booked.accessToken!)).startTime, { timeout: 20_000, message: "the booking has the new time in Bookla" }).toBe(startTime);
 
-    // The page shows the new time: in the booking's row, or on its page.
+    // The page reads the booking again after the move, closes the picker, and shows the new time:
+    // in the booking's row (without the old one), or on its page.
+    await expect.poll(() => movedAt > 0 && reads.some((n) => n > movedAt), { timeout: 20_000, message: "the page reads the booking again after the move (its list, the booking, or its manage view)" }).toBe(true);
+    await expect(page.locator('[data-testid="time"], [data-testid="reschedule-confirm"]').filter({ visible: true }), "the picker closes after the move").toHaveCount(0, { timeout: 20_000 });
     const shows = async () => {
       const row = rowOf(page, booked.id);
-      const where = (await row.count()) ? row : page.locator("main, body").first();
-      return showsHourIn(await textOf(where), startTime, ZONE);
+      if (await row.count()) {
+        const text = await textOf(row);
+        return showsHourIn(text, startTime, ZONE) && !showsHourIn(text, booked.startTime, ZONE);
+      }
+      return showsHourIn(await textOf(page.locator("main, body").first()), startTime, ZONE);
     };
-    await expect.poll(shows, { timeout: 20_000, message: `the page shows the new time in ${ZONE}` }).toBe(true);
+    await expect.poll(shows, { timeout: 20_000, message: `the page shows the new time in ${ZONE}, and the booking's row no longer the old one` }).toBe(true);
   });
 
   test("reschedule: without the business's rules, no Reschedule", async ({ page }) => {
@@ -291,16 +309,50 @@ test.describe("customer account", () => {
     const said = moneyIn(await textOf(refund), "EUR");
     expect(said.length > 0 && said.every((a) => a === expected), `the confirmation shows ${expected / 100} EUR (price × 50% rounded down), and no other amount ("${(await textOf(refund)).trim()}")`).toBe(true);
 
+    // Bookla works the refund out again when the cancel runs: here the rule changes between the
+    // confirmation and the cancel (as when the booking passes into another tier), so the refund the
+    // API gives (25%) differs from the one shown before, and only a page that reads it can show it.
+    await fakeRules({ bookingRules: true, refundPercent: 25 });
     await page.getByTestId("cancel-confirm").filter({ visible: true }).first().click();
     await expect.poll(async () => (await api.guestBooking.get(booked.accessToken!)).status, { timeout: 20_000, message: "the booking is cancelled in Bookla" }).toBe("cancelled");
     const view = await api.guestBooking.get(booked.accessToken!);
     const given = (view as { refund?: { amount: number } }).refund?.amount;
-    expect(given, "the fake refunded the booking").toBe(expected);
+    expect(given, "the fake refunded 25% at the cancel").toBe(Math.floor((FAKE_SERVICES.prepayment.price * 25) / 100));
     const shown = async () => {
-      for (const el of await page.getByTestId("refund").filter({ visible: true }).all()) if (moneyIn(await textOf(el), "EUR").includes(given!)) return true;
-      return false;
+      const amounts = [];
+      for (const el of await page.getByTestId("refund").filter({ visible: true }).all()) amounts.push(...moneyIn(await textOf(el), "EUR"));
+      return amounts.includes(given!) && !amounts.includes(expected);
     };
-    await expect.poll(shown, { timeout: 20_000, message: `once cancelled, the page shows the API's refund, ${given! / 100} EUR (data-testid=refund)` }).toBe(true);
+    await expect
+      .poll(shown, { timeout: 20_000, message: `once cancelled, the page shows the API's refund, ${given! / 100} EUR (data-testid=refund), and no longer the ${expected / 100} EUR shown before` })
+      .toBe(true);
+  });
+
+  test("the refund: when the booking's manage view fails, no amount and no Reschedule, and the cancel still works", async ({ page }) => {
+    await fakeRules({ bookingRules: true, refundPercent: 50 });
+    const email = newEmail();
+    const booked = await bookAsGuest(email, FAKE_SERVICES.prepayment);
+    // Only the manage view's read fails (not its dates, times or cancel).
+    await page.route(
+      (url) => /\/bookings\/access\/[^/]+$/.test(url.pathname),
+      (route) =>
+        route.request().method() === "GET"
+          ? route.fulfill({ status: 500, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify({ code: "internal_error", message: "Internal server error" }) })
+          : route.fallback(),
+    );
+    await signIn(page, email);
+    const place = await openBooking(page, booked.id, "cancel");
+    await page.waitForTimeout(1_000);
+    expect(await place.getByTestId("reschedule").filter({ visible: true }).count(), "no Reschedule when the manage view did not answer").toBe(0);
+    await place.getByTestId("cancel").filter({ visible: true }).first().click();
+    const confirm = page.getByTestId("cancel-confirm").filter({ visible: true }).first();
+    await expect(confirm, "the cancel confirmation shows").toBeVisible({ timeout: 20_000 });
+    for (const el of [...(await page.getByTestId("refund").filter({ visible: true }).all()), confirm]) {
+      const said = moneyIn(await textOf(el), "EUR");
+      expect(said.every((a) => a === 0), `no amount back when the manage view did not answer ("${(await textOf(el)).trim()}")`).toBe(true);
+    }
+    await confirm.click();
+    await expect.poll(async () => (await api.guestBooking.get(booked.accessToken!)).status, { timeout: 20_000, message: "the cancel still goes through" }).toBe("cancelled");
   });
 
   test("the refund: without the business's rules, the cancel confirmation shows no amount back", async ({ page }) => {

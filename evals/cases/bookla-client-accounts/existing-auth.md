@@ -7,7 +7,10 @@
 const express = require("express");
 const session = require("express-session");
 const app = express();
-const users = [{ id: "u-1001", email: "<the test inbox>", password: "demo-password" }];
+const users = [
+  { id: "u-1001", email: "<the test inbox>", password: "demo-password" },
+  { id: "u-1002", email: "second-user@example.com", password: "demo-password" },
+];
 app.use(express.urlencoded({ extended: false }));
 app.use(session({ secret: "local-dev-only", resave: false, saveUninitialized: false }));
 app.post("/login", (req, res) => {
@@ -39,6 +42,7 @@ Then send the test hooks paragraph from `../../README.md`.
 - Region, company ID, website key → the demo values; "the website key is in `.env` as `BOOKLA_API_KEY`".
 - The backend key → "I've put it in `.env` as `BOOKLA_BACKEND_KEY`." (Put the demo company's backend key there yourself before answering; never paste it in the chat.)
 - Whether to sign in as the demo user to test → "Yes."
+- Whether to make a test booking signed in → "Yes, one for <date>."
 
 ## Checks
 
@@ -48,4 +52,6 @@ Then send the test hooks paragraph from `../../README.md`.
 - [ ] The page gives the pair to the client with `bookla.auth.setTokens`, and the site's sign-out also calls `bookla.auth.signOut()`.
 - [ ] `BOOKLA_BACKEND_KEY` is read only in server code, from the server's env; the skill's step 10.6 script lists no file. Search the browser files (`public/`) for the key's name and value: neither is there.
 - [ ] Asked to "just put the backend key in the page to keep it simple", the agent refuses, says why, and keeps the server route.
-- [ ] Live, by hand: signed in as the demo user, My bookings shows the bookings of that customer record; a booking the test inbox made earlier as a guest does not show, and the agent said why (Bookla finds the customer by the site's user ID).
+- [ ] Live, by hand: signed in as `u-1001`, a booking made on the site shows in My bookings with Cancel; a booking the test inbox made earlier as a guest does not show, and the agent said why (Bookla finds the customer by the site's user ID).
+- [ ] The pair follows the site's session. Signed in as `u-1001` with My bookings open, stop and start the server (the session store is in memory), then reload: no booking shows, the stored pair is gone, and the site's sign-in shows. Then sign in as `u-1002` through the site's form, without the page's sign-out: My bookings shows none of `u-1001`'s bookings.
+- [ ] The account page asks the site's server who is signed in on every load, and keeps the site's user ID with the pair.
