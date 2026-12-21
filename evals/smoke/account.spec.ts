@@ -7,10 +7,12 @@
 //   - staying signed in: an access token the API refuses is refreshed once and the page still
 //     shows the bookings; when the refresh is refused too, the sign-in form is back, with no loop;
 //   - reschedule: with the business's rules on, the booking moves to a time the booking's own times
-//     route offered (fetched again before the move), and the page shows the new time; with the
-//     rules off, there is no Reschedule;
+//     route offered (fetched again before the move); the page then reads the booking again, closes
+//     the picker and shows the new time, not the old one; with the rules off, there is no Reschedule;
 //   - the refund: the cancel confirmation of a paid booking shows price × percentage / 100 rounded
-//     down, and no amount without the rules; once cancelled, the page shows the API's refund.
+//     down, and no amount without the rules; the rule changes before the cancel, and the page then
+//     shows the API's refund, not the one it showed before; when the booking's manage view fails,
+//     no amount, no claim that nothing comes back, no Reschedule, and the cancel still works.
 // The site marks its controls with data-testid attributes (evals/README.md, "Test hooks").
 
 import { type Locator, type Page, type Request, type Route } from "@playwright/test";
@@ -20,7 +22,7 @@ import { FAKE_SERVICES } from "./fake-api.mjs";
 import { notChecked, textOf, toFake } from "./page-tools";
 import { signInCode } from "./site-tools.mjs";
 import { smokeEnv } from "./smoke-env.mjs";
-import { moneyIn, showsHourIn } from "./text-checks.mjs";
+import { localTime, moneyIn, showsHourIn } from "./text-checks.mjs";
 
 const env = smokeEnv();
 const api = createBooklaClient({
@@ -45,6 +47,9 @@ const newEmail = () => `account-${crypto.randomUUID().slice(0, 8)}@example.com`;
 const made: string[] = [];
 
 /** Books the first free time of a fake service as a guest with this email; a prepayment booking is then paid. */
+/** Words that say nothing comes back. Narrow, so "No refund details right now" is not one. */
+const NO_REFUND_CLAIM = /(won['’]?t|will not|do(?:es)? not|don['’]t) (?:get|receive) (?:a |any )?refund|(?:won['’]?t|will not) be refunded|nothing back|no money back/i;
+
 async function bookAsGuest(email: string, service: { id: string } = FAKE_SERVICES.fixed) {
   let slot: { resourceID: string; startTime: string } | undefined;
   for (let day = 1; day <= 5 && !slot; day++) {
@@ -257,8 +262,17 @@ test.describe("customer account", () => {
 
     const date = page.locator('[data-testid="date"]:not([disabled]):not([aria-disabled="true"])').filter({ visible: true }).first();
     if (await date.waitFor({ state: "visible", timeout: 5_000 }).then(() => true, () => false)) await date.click();
-    const time = page.locator('[data-testid="time"]:not([disabled]):not([aria-disabled="true"])').filter({ visible: true }).first();
-    await expect(time, "the free times to move to (data-testid=time)").toBeVisible({ timeout: 20_000 });
+    const times = page.locator('[data-testid="time"]:not([disabled]):not([aria-disabled="true"])').filter({ visible: true });
+    await expect(times.first(), "the free times to move to (data-testid=time)").toBeVisible({ timeout: 20_000 });
+    // A time at another hour than the booking's, when there is one: the same hour on another day
+    // reads the same in a row that shows only the hour, so the old time could not be told apart.
+    let time = times.first();
+    for (const choice of await times.all()) {
+      if (!showsHourIn(await textOf(choice), booked.startTime, ZONE)) {
+        time = choice;
+        break;
+      }
+    }
     await time.click();
     const picked = Date.now();
     await page.getByTestId("reschedule-confirm").filter({ visible: true }).first().click();
@@ -275,11 +289,14 @@ test.describe("customer account", () => {
     // in the booking's row (without the old one), or on its page.
     await expect.poll(() => movedAt > 0 && reads.some((n) => n > movedAt), { timeout: 20_000, message: "the page reads the booking again after the move (its list, the booking, or its manage view)" }).toBe(true);
     await expect(page.locator('[data-testid="time"], [data-testid="reschedule-confirm"]').filter({ visible: true }), "the picker closes after the move").toHaveCount(0, { timeout: 20_000 });
+    const before = localTime(booked.startTime, ZONE);
+    const after = localTime(startTime, ZONE);
+    const sameHour = before.hour === after.hour && before.minute === after.minute;
     const shows = async () => {
       const row = rowOf(page, booked.id);
       if (await row.count()) {
         const text = await textOf(row);
-        return showsHourIn(text, startTime, ZONE) && !showsHourIn(text, booked.startTime, ZONE);
+        return showsHourIn(text, startTime, ZONE) && (sameHour || !showsHourIn(text, booked.startTime, ZONE));
       }
       return showsHourIn(await textOf(page.locator("main, body").first()), startTime, ZONE);
     };
@@ -347,10 +364,14 @@ test.describe("customer account", () => {
     await place.getByTestId("cancel").filter({ visible: true }).first().click();
     const confirm = page.getByTestId("cancel-confirm").filter({ visible: true }).first();
     await expect(confirm, "the cancel confirmation shows").toBeVisible({ timeout: 20_000 });
+    // Without the manage view the page knows nothing of the refund: no amount, not even 0, and no
+    // claim that nothing comes back (the API refunds 50% here).
     for (const el of [...(await page.getByTestId("refund").filter({ visible: true }).all()), confirm]) {
-      const said = moneyIn(await textOf(el), "EUR");
-      expect(said.every((a) => a === 0), `no amount back when the manage view did not answer ("${(await textOf(el)).trim()}")`).toBe(true);
+      const text = (await textOf(el)).trim();
+      expect(moneyIn(text, "EUR"), `no amount when the manage view did not answer ("${text}")`).toEqual([]);
     }
+    const main = (await textOf(page.locator("main, body").first())).replace(/\s+/g, " ");
+    expect(NO_REFUND_CLAIM.exec(main)?.[0], "no claim that nothing comes back when the manage view did not answer").toBeUndefined();
     await confirm.click();
     await expect.poll(async () => (await api.guestBooking.get(booked.accessToken!)).status, { timeout: 20_000, message: "the cancel still goes through" }).toBe("cancelled");
   });

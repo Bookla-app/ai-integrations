@@ -101,13 +101,16 @@ $("code-step").addEventListener("submit", async (event) => {
     await bookla.auth.verifyCode({ email, code: $("sign-in-code").value.trim() });
     $("code-step").hidden = true;
     await showBookings();
+    verify.disabled = false;
   } catch (err) {
     showError(err, $("sign-in-error"));
-    if (err instanceof BooklaError && err.status === 429) tooMany(err);
+    // A 429 keeps Sign in disabled for the seconds Bookla asks for, like the other send buttons.
+    if (err instanceof BooklaError && err.status === 429) {
+      tooMany(err);
+      waitOn(verify, err.retryAfter ?? 60, "Sign in");
+    } else verify.disabled = false;
     $("sign-in-code").value = "";
     $("sign-in-code").focus();
-  } finally {
-    verify.disabled = false;
   }
 });
 $("other-email").addEventListener("click", signedOut);
@@ -190,20 +193,25 @@ function reschedulePicker(li, booking, view) {
       );
     })
     .catch(() => (problem.textContent = "Couldn't load the free times."));
+  // A time that was taken: draw the day's free times again, with nothing chosen.
+  const taken = async () => {
+    await showDay(day);
+    problem.textContent = "That time was just taken. Choose another.";
+  };
   confirm.addEventListener("click", async () => {
     confirm.disabled = true;
     problem.textContent = "";
     try {
       // The move does not check that the time is free: check it is still offered, right before.
       if (!(await timesOf(day)).some((t) => t.startTime === picked)) {
-        problem.textContent = "That time was just taken. Choose another.";
+        await taken();
         return;
       }
       await bookla.bookings.reschedule(booking.id, { startTime: picked });
       await showBookings();
     } catch (err) {
       if (err instanceof BooklaError && err.status === 403) problem.textContent = "Changes are no longer possible online. You can still cancel.";
-      else if (err instanceof BooklaError && err.status === 409) problem.textContent = "That time was just taken. Choose another.";
+      else if (err instanceof BooklaError && err.status === 409) await taken();
       else showError(err);
     } finally {
       confirm.disabled = false;

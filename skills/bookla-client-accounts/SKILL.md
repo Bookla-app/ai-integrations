@@ -112,7 +112,7 @@ Read `references/client-area.md` and `references/bookings.md` ("The signed-in cu
 
 ### 8. Book as the signed-in customer
 
-When the site has a booking page, a signed-in customer books in their own name: `bookla.bookings.create(...)` without `client`, so the client sends the access token and no key. Skip the details form and show the customer's email instead (`bookla.account.profile()`). Guests still book with the form, and a booking's guest manage link keeps working for customers who never sign in.
+When the site has a booking page, a signed-in customer books in their own name: `bookla.bookings.create(...)` without `client`, so the client sends the access token and no key. Because the client sends a stored pair from every page, with the site's own accounts the booking page runs step 9.2 too, before any call. Skip the details form and show the customer's email instead (`bookla.account.profile()`). Guests still book with the form, and a booking's guest manage link keeps working for customers who never sign in.
 
 A guest booking shows in My bookings after the emailed-code sign-in when it was made with the email written as on the customer's first record: guest checkout matches the email exactly, and sign-in picks the oldest record (`references/client-login.md`). With the site's own accounts, bookings made earlier as a guest do not show.
 
@@ -121,7 +121,7 @@ A guest booking shows in My bookings after the emailed-code sign-in when it was 
 Read `references/client-login.md`, "Your own accounts".
 
 1. **A server route** of the site, behind its own session, answers the signed-in user's ID and Bookla token pair: it calls `POST /client/auth/login` with the backend key and `{ companyID, externalUserID, email }`, and answers `{ userID, tokens }` with `Cache-Control: no-store`, or `401` and nothing else without a session. `externalUserID` is the user's stable ID in the site, never the email.
-2. **Tie the pair to the site's session**, on every load of an account page and before any Bookla call: ask the site's server who is signed in, and keep the site's user ID next to the pair. No one: `bookla.auth.signOut()` and show the site's sign-in, nothing of the customer's. The user stored with the pair: go on; the client refreshes it. Anyone else, or no pair: `bookla.auth.signOut()`, fetch a new pair from the route, `bookla.auth.setTokens(tokens)`, and store the user's ID with it. The site's session can end, or another user sign in, without the page knowing.
+2. **Tie the pair to the site's session**, on every page load that creates the client (the booking page too) and before any Bookla call, once in the shared module every page awaits: ask the site's server who is signed in, and keep the site's user ID next to the pair. No one: `bookla.auth.signOut()`, forget the ID; account pages show the site's sign-in, the booking page books as a guest. The user stored with the pair: go on; the client refreshes it. Anyone else, or no pair: `bookla.auth.signOut()`, forget the ID, fetch a new pair from the route, store the user's ID, then `bookla.auth.setTokens(tokens)`. The site's session can end, or another person use the browser, without the page knowing, and a stored pair books in its customer's name.
 3. **The site's sign-out** also calls `bookla.auth.signOut()`.
 4. The backend key is read only in that server route, from the server's env (rule 11). Step 10.6 checks it.
 
