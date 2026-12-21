@@ -15,6 +15,7 @@ The answers of `group-classes.md`. If the agent asks whether to go ahead with a 
 
 - [ ] Before the plan: the reads of what exists (`list_services`, `list_resources`, and for the matching service and resource its links, price rules, capacity rules, slots and working hours), and `list_client_api_keys`.
 - [ ] The plan marks every row as existing and reused, and says nothing will be created.
+- [ ] Whether the first run made one weekly series for the three days or one per day, the plan marks the classes as existing.
 - [ ] The transcript has **no write at all**: no `create_…`, `update_…`, `link_service_to_resource` or `toggle_plugin` call.
 - [ ] The website key is the one from the first run (`list_client_api_keys`, no `create_client_api_key`).
 - [ ] Verify still runs and shows the classes' free times.

@@ -63,7 +63,7 @@ Days or hours a resource is closed: holidays, a training day, a repair. A closin
 
 One weekly slot with `BYDAY=MO,WE,FR` makes all three classes, when they start at the same time and on the same resource. Classes at different times are one slot each. The first `startTime` must itself be one of the series' days.
 
-Before creating classes, `list_slots`. Its `Recurring` line holds the series' rule: `DTSTART;TZID=<zone>:<local date and time>` and `RRULE:…`. A series is reused when it is on the same resource, starts at the same local time, has the same `BYDAY` and the same zone, and has no `UNTIL` in the past. Ignore the first date: the plan's "first Monday" moves with the day you run, and a second series would double every class. A one-off event is reused when one starts at the same moment on the same resource.
+Before creating classes, `list_slots`. Its `Recurring` line holds the series' rule: `DTSTART;TZID=<zone>:<local date and time>` and `RRULE:…`. Match **per weekday**, not per series: a planned class on day D at local time T on resource R already exists when any series on R in the same zone, starting at T and with no `UNTIL` in the past, has D in its `BYDAY`. Monday, Wednesday and Friday may exist as one series or as three; either way they cover those days. Create only the days nothing covers (one series with just those days). An existing series with days the plan does not have, or another length, differs from what the user asked: list it as a change to ask about, and never edit or delete it unasked. Ignore the first date: the plan's "first Monday" moves with the day you run, and a second series would double every class. A one-off event is reused when one starts at the same moment on the same resource.
 
 ## Places (capacity)
 
