@@ -59,6 +59,10 @@ Offline, the code comes from the fake. Live, the sign-in needs a test inbox ("Th
 | Refund | A paid prepayment booking (€40.00), with the rules on at 50%: after `cancel`, a `refund` shows €20.00 and no other amount (amounts are read next to `€` or `EUR`, so "50%" is not one). Before `cancel-confirm` the test changes the rule to 25%, as when the booking passes into another tier: the booking is cancelled, and a `refund` shows the API's refund, €10.00, and none shows the €20.00 from before. With the rules off, no `refund` shows an amount above 0. |
 | Refund, no manage view | Rules on at 50%, and the booking's manage view (`GET /bookings/access/{token}`) answers `500`. No `reschedule` shows; `refund` and `cancel-confirm` show no amount, not even €0.00, and the page does not say that nothing comes back ("won't get a refund"); `cancel-confirm` still cancels the booking. |
 
+### Widget checks
+
+`smoke/widget.spec.ts` checks a page built with `bookla-booking-widget`, which embeds Bookla's own widget and so has none of the hooks above. It runs only with `SMOKE_WIDGET=1`; run it alone (`npx playwright test widget.spec.ts`). It checks the pinned script, the option paths the page passes (against the skill's `widget-options.md`), the services shown (or only `SMOKE_WIDGET_SERVICE_ID`'s), and the computed colours of the widget and its primary button against `SMOKE_WIDGET_BACKGROUND`, `SMOKE_WIDGET_TEXT` and `SMOKE_WIDGET_BUTTON`, on `SMOKE_WIDGET_PATH` (default `/`). It makes no booking. `smoke/widget-checks.mjs <files>` checks the script URL in files without a browser. Details and settings: `cases/bookla-booking-widget/README.md`. Offline, `SMOKE_SITE_DIR=widget-site` runs the hand-written widget page; the fake API answers one service by ID for it.
+
 ### The test inbox
 
 Live sign-in needs an inbox the evals can read: Bookla emails the code, and no endpoint returns it (none is added for tests). Whoever runs the live evals provides one:

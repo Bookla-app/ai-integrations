@@ -423,6 +423,13 @@ export function startFakeApi({
       if (m[1] !== companyId) return fail(403, "client_key_company_mismatch", "Another company");
       return send(200, services);
     }
+    // One service, as the real route answers it. The booking widget reads it for the service it shows.
+    if (req.method === "GET" && (m = /^\/client\/companies\/([^/]+)\/services\/([^/]+)$/.exec(p))) {
+      if (!needKey()) return;
+      if (m[1] !== companyId) return fail(403, "client_key_company_mismatch", "Another company");
+      const service = services.find((s) => s.id === m[2]);
+      return service ? send(200, service) : fail(404, "service_not_found", "Service not found");
+    }
     if (req.method === "POST" && (m = /^\/client\/companies\/([^/]+)\/services\/([^/]+)\/(dates|times)$/.exec(p))) {
       if (!needKey()) return;
       const def = m[1] === companyId ? defById(m[2]) : undefined;

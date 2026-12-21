@@ -4,11 +4,12 @@
 
 ## Bookla skills
 
-Agent Skills that teach an AI agent to add online booking with Bookla: services and free times, guest checkout with payment, the payment return, managing a booking, codes, add-ons and customer sign-in, and selling memberships and gift cards. Each skill in `skills/` is a self-contained folder.
+Agent Skills that teach an AI agent to add online booking with Bookla: services and free times, guest checkout with payment, the payment return, managing a booking, codes, add-ons and customer sign-in, selling memberships and gift cards, and embedding Bookla's ready-made booking widget. Each skill in `skills/` is a self-contained folder.
 
 | Skill | What it does | What it needs |
 |---|---|---|
 | `bookla-booking-flow` | Adds booking to an existing website, page, component or app: a service picker, free times, a guest checkout with payment, the confirmation and a manage-booking page. | A company ID and a website key. No connector. |
+| `bookla-booking-widget` | Embeds Bookla's ready-made booking widget on a page (plain HTML, WordPress, Wix, Shopify), themed to the site's colours, font and corners, with a service pre-selected on its own page. No booking code to maintain. | A company ID and a website key. No connector. |
 | `bookla-booking-website` | Builds a booking website, with a customer area where clients sign in with an emailed code when wanted. | A company ID and a website key. No connector. |
 | `bookla-client-accounts` | Adds a customer account area to a site: sign-in with an emailed code (or the site's own accounts, through its server), my bookings, cancel and reschedule within the business's rules, payments and refunds. | A company ID and a website key, and the business's Client Login plugin on. No connector. |
 | `bookla-memberships-gift-cards` | Sells memberships, class passes and gift cards on a site: the business's products, a purchase that goes to the payment page, a gift card code previewed before buying, a cart, and pages where signed-in customers see the visits or time left, end dates, balances and renewal. | A company ID and a website key, and the business's Subscriptions or Gift Cards plugin on (Client Login for the signed-in pages). No connector. |

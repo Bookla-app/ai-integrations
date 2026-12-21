@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Smoke test studio: book</title>
+  <!-- The hand-written widget page for the offline widget check (widget.spec.ts), on the fake API's
+       values. Its colours are those of the theming cases' starting site (cases/bookla-booking-widget). -->
+  <style>
+    :root { --bg: #f4f1fb; --text: #2d2a3e; --muted: #6b6880; --brand: #6d28d9; --brand-hover: #5b21b6; --radius: 10px; }
+    body { margin: 0; background: var(--bg); color: var(--text); font-family: Georgia, "Times New Roman", serif; }
+    main { max-width: 640px; margin: 0 auto; padding: 32px 16px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Book a session</h1>
+    <div id="bookla-booking-widget"></div>
+  </main>
+  <script src="https://bookla.pages.dev/booking-widget-standalone-v1.6.3.global.js"></script>
+  <script>
+    (function () {
+      function start() {
+        BookingWidgetStandalone.initBookingWidget(document.getElementById("bookla-booking-widget"), {
+          apiKey: "smoke-website-key",
+          region: "EU",
+          companyId: "00000000-0000-4000-8000-000000000001",
+          showServiceSelector: true,
+          // The fake API has free times from tomorrow on; on a day with none the widget shows an error.
+          preselectedDate: new Date(Date.now() + 86400000),
+          theme: {
+            colors: {
+              background: "#f4f1fb",
+              text: "#2d2a3e",
+              secondaryText: "#6b6880",
+              button: {
+                normal: { background: "#6d28d9", text: "#ffffff", border: "none" },
+                hover: { background: "#5b21b6", text: "#ffffff", border: "none" },
+                disabled: { background: "#c4b5fd", text: "#ffffff", border: "none" },
+              },
+              item: {
+                selected: { background: "#6d28d9", text: "#ffffff", secondaryText: "#ede9fe", border: "1px solid #6d28d9" },
+              },
+            },
+            spacing: { borderRadius: 10, button: { borderRadius: 10 }, item: { borderRadius: 10 } },
+            typography: { fontFamily: "Georgia, \"Times New Roman\", serif" },
+          },
+        });
+      }
+      if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+      else start();
+    })();
+  </script>
+</body>
+</html>

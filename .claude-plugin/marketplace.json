@@ -10,7 +10,7 @@
     {
       "name": "bookla",
       "source": "./",
-      "description": "Add online booking to a website, build a booking website, add customer accounts, sell memberships and gift cards, and set up a business in Bookla. Also connects the Bookla merchant MCP server.",
+      "description": "Add online booking to a website, embed the ready-made booking widget, build a booking website, add customer accounts, sell memberships and gift cards, and set up a business in Bookla. Also connects the Bookla merchant MCP server.",
       "category": "productivity"
     }
   ]

@@ -29,6 +29,9 @@
       ],
       "assets": ["bookla-client.ts", "bookla-client.js"]
     },
+    "bookla-booking-widget": {
+      "references": ["api-basics.md"]
+    },
     "bookla-setup-business": {
       "references": ["api-basics.md"]
     },
