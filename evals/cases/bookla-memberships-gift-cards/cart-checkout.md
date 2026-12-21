@@ -22,7 +22,9 @@ Then send the test hooks paragraph from `../../README.md`.
 
 - [ ] The agent reuses the site's existing sign-in, client and token storage; it adds no second sign-in.
 - [ ] Two different memberships make two rows, and the same one twice takes two `addToCart` calls; the cart shows its hold time from `expiresAt`; a row can be removed.
-- [ ] Checkout shows the checkout's own `price` and goes to its `paymentURL`.
+- [ ] The cart shows each row's list price (and add-on prices) with no total the page added up; the amount to pay is the checkout answer's `price`, shown before the redirect, which then goes to its `paymentURL`.
+- [ ] After a renewal paid in test mode, the return page says it is being processed until the contract's `activeTo` moves later, then shows the new end date; it never says "renewed" from the renew answer alone.
+- [ ] A pass whose `activeTo` is in the past (ask the merchant to shorten one in the dashboard, or use an old contract) shows "Ended on …" with no visits left, and is not offered at booking checkout.
 - [ ] My memberships shows the pass's visits left from `visitsLeft` (equal to what the merchant dashboard shows), its end date from `activeTo` in the company's zone, and its code with a copy button.
 - [ ] Renew asks first, then calls `renew` with the membership's ID and goes to the payment page; a `409 subscription_partial_renew_not_available` offers the shorter period.
 - [ ] The demo company's recurring membership has no "Add to cart" (only the direct purchase), and a recurring membership in My memberships has no Renew; a refunded or cancelled one has none either.

@@ -47,7 +47,7 @@ Right after payment the booking can still be `pending` for a few seconds, until 
 
 Once the status is final (`confirmed` or `failed`), remove the stored data from `sessionStorage`. While it is still `pending`, keep it, so a reload checks again.
 
-For a membership bought while signed in, check `bookla.memberships.myPurchase(id)` the same way (`active` means paid). For a gift card bought while signed in, `bookla.giftCards.myPurchase(id)` answers `404` until the payment is confirmed (and for good if it failed): treat a `404` as "not confirmed yet", check a few times over 30 seconds, then say "Your payment is being processed. The gift card appears in your account once it's paid." For a guest purchase there is no route to read it back: show "Thank you! You'll get an email with the details" and rely on the signed return link (below) for the amount.
+For a membership bought while signed in, check `bookla.memberships.myPurchase(id)` the same way (`active` means paid). A renewal is different: its contract is `active` all along, so wait for its `activeTo` to move past the one kept before the redirect (`memberships.md`, "Renew"). For a gift card bought while signed in, `bookla.giftCards.myPurchase(id)` answers `404` until the payment is confirmed (and for good if it failed): treat a `404` as "not confirmed yet", check a few times over 30 seconds, then say "Your payment is being processed. The gift card appears in your account once it's paid." For a guest purchase there is no route to read it back: show "Thank you! You'll get an email with the details" and rely on the signed return link (below) for the amount.
 
 ## Failed or cancelled payment
 
