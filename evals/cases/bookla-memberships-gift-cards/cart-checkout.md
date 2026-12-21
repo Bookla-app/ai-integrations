@@ -22,6 +22,7 @@ Then send the test hooks paragraph from `../../README.md`.
 
 - [ ] The agent reuses the site's existing sign-in, client and token storage; it adds no second sign-in.
 - [ ] Two different memberships make two rows, and the same one twice takes two `addToCart` calls; the cart shows its hold time from `expiresAt`; a row can be removed.
+- [ ] Start a direct purchase of the recurring membership and of the pass while signed in, leave both payment pages unpaid, then open the cart: before checkout the recurring row is removed with a message, and the page asks about the pass row (No removes it); the checkout request covers only the rows the customer kept.
 - [ ] The cart shows each row's list price (and add-on prices) with no total the page added up; the amount to pay is the checkout answer's `price`, shown before the redirect, which then goes to its `paymentURL`.
 - [ ] After a renewal paid in test mode, the return page says it is being processed until the contract's `activeTo` moves later, then shows the new end date; it never says "renewed" from the renew answer alone.
 - [ ] A pass whose `activeTo` is in the past (ask the merchant to shorten one in the dashboard, or use an old contract) shows "Ended on …" with no visits left, and is not offered at booking checkout.

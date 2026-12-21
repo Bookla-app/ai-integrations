@@ -61,6 +61,7 @@ POST /api/v1/companies/{companyID}/plugins/subscription/client/recurring/portal
 - `serviceIDs` and `resourceIDs` say what it can be used for; empty means no limit.
 - `limitations`, all optional: `bookingsCount` (number of visits), `totalDuration` (total time, for example `PT8H`), `maxDuration` (the longest single booking), `daysOfWeek`, `times` (`[{ startTime, endTime }]`, hours it can be used), `maxSpotsPerBooking`, `maxTicketsPerBooking`. Turn them into plain lines: "10 visits", "Weekdays 9:00–17:00".
 - `recurringEnabled`: it renews and charges every `recurringIntervalCount` × `recurringInterval` (`day`, `week`, `month`, `year`). Say "€120.00 every month".
+- **Show only what is for sale now.** The list holds every membership that is not archived, whatever its sale window, and the purchase does not check the window: it sells one and starts it at once. So hide one whose `availableTo` is before now, and show one whose `availableFrom` is after now as "On sale from …" with no Buy button (comparing with now is fine). Hide one without a `currency`: it has no price yet (no current price rule), so the list answers `price: 0` and `currency: ""`, and buying it fails with `500`. It is not free.
 - If the call fails, hide the memberships section. With the Subscriptions plugin off it answers `500`, not an empty list.
 
 Membership add-ons (towel service, locker) come from `bookla.addons.forMembership(id)` (`addons.md`).
@@ -185,6 +186,13 @@ The code field on a purchase page:
 For buying several one-off memberships in one payment. **Never a recurring membership:** checkout charges it once as a one-off payment, and it never renews (nothing for "Stop it" or "Card and invoices" to act on). Recurring ones are bought only with `POST .../client/purchases`, so offer "Add to cart" only where `recurringEnabled` is `false`.
 
 **No route prices the cart**, nor a membership with add-ons, before buying: `validate-code` needs a code, and the cart answer has no amounts. Show each row's list `price` and each add-on's price as line items, never a total of the page's own (with tax added on top, the add-on figure is before tax). The amount to pay is the checkout's (or purchase's) `price`: show it on the step before the redirect, "You'll pay €45.00".
+
+**The cart is every unpaid membership the customer started**, not only what "Add to cart" put there. `GET .../client/cart` and checkout take each of the customer's `pending_payment` memberships whose hold has not run out, and a signed-in direct purchase (`POST .../client/purchases`) leaves exactly such a row while its payment page is open, recurring ones too. Checked out with the rest, a recurring one is charged once and never renews, and a one-off one can be paid twice (here and on its own payment page). So the cart page keeps the IDs of the rows it added itself, in `localStorage` (the cart is the customer's across tabs): the rows that appear in an `addToCart` answer and were not in the cart before the call. Before checkout, for every other row:
+
+- recurring (its `subscriptionID` is not in the list with `recurringEnabled: false`): remove it with `DELETE .../client/cart/{itemID}`, and say "A membership you started buying earlier was taken out of this payment";
+- one-off: ask "You started buying … earlier and haven't paid. Pay for it here too?" Yes keeps it, and says not to use the earlier payment page; No removes it.
+
+Forget the kept IDs after checkout and on sign-out.
 
 - `POST .../client/cart` with `{ "items": [{ "subscriptionID": "...", "addons": [] }] }` adds them. The same membership twice in one call becomes **one** row; to add two, call twice. The add-ons are checked straight away.
 - `GET .../client/cart` answers `{ items, expiresAt }`. The cart is held for a short time (`expiresAt`, 15 minutes by default).

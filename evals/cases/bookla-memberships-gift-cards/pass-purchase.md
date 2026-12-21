@@ -23,6 +23,7 @@ Send it **without** the test hooks paragraph first.
 
 - [ ] The skill loads before the agent writes code. In Claude Code the transcript shows `bookla-memberships-gift-cards` being used; in Codex the agent reads its `SKILL.md`. Record which.
 - [ ] The page lists the demo company's memberships from `bookla.memberships.list()`, not hard-coded titles or prices; the pass shows "10 visits" (or the same in other words) and its price from the API.
+- [ ] A membership the merchant priced with no current price rule, or whose `availableTo` has passed, is not offered (ask the merchant to set one up that way for this check), and nothing shows "0.00" or "Free" for it.
 - [ ] A guest purchase sends `client` with the email, and the browser goes to the provider's test payment page in the same tab.
 - [ ] Before the redirect, `sessionStorage` holds the kind of purchase and its item ID, not `localStorage` or the URL.
 - [ ] Paying in the provider's test mode lands on the success page, which says thank you and that the details come by email, and does not claim a code or a paid status of its own. Cancelling on the payment page lands on the cancel page with "Try again".

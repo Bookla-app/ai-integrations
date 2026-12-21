@@ -44,6 +44,7 @@ Spending a gift card has no route of its own: its code goes in the booking's `co
 - `amountType: "fixed"`: the card costs `amount`. Show the price; the customer picks nothing.
 - `amountType: "custom"`: the customer chooses the value between `minAmount` and `maxAmount`. `amount`, when not `0`, is a suggested value to pre-fill. Offer a few preset buttons inside the range plus a free field.
 - `validityDuration` is how long a bought card can be used, in days and hours (`P365D` is a year). Name it as in `memberships.md`, "Durations": "valid for 1 year".
+- Show only cards on sale now: hide one whose `availableTo` is before now or whose `availableFrom` is after now, or that is not `active`.
 - An empty list is `[]`. With the Gift Cards plugin off the call fails with `403`: hide the gift cards section.
 
 ## Buy
