@@ -25,13 +25,45 @@ Bookings, memberships and gift cards have their own references: `bookings.md`, `
 | Section | Data | Actions |
 |---|---|---|
 | Header | Profile: name and email | Sign out |
-| Upcoming bookings | `bookla.bookings.list({ limit: 100, offset })`, every page (`bookings.md`, "List"), `startTime` in the future, and not `cancelled`, `rejected` or `failed` | Reschedule, cancel (`bookings.md`) |
+| Upcoming bookings | `bookla.bookings.list({ limit: 100, offset })`, every page (`bookings.md`, "List"), `startTime` in the future, and not `cancelled`, `rejected` or `failed` | Open the booking: reschedule, cancel ("One booking" below) |
 | Past and cancelled | The rest of the same list: `startTime` in the past, or cancelled, declined or failed | Book again (go to the service) |
 | Memberships | `bookla.memberships.myPurchases()` | Renew, manage a recurring one (`memberships.md`) |
 | Gift cards | `bookla.giftCards.myPurchases()` | Show the code and balance (`gift-cards.md`) |
 | Payments and refunds | `bookla.account.payments()`, `bookla.account.refunds()` | None: read-only |
 
-Load the sections in parallel, and show each one's error on its own: one failing section should not blank the page. A `401` on any of them, after the client's automatic refresh, means the sign-in has ended: forget the tokens and show the sign-in form.
+Load the sections in parallel, and show each one's error on its own: one failing section should not blank the page. A `401` on any of them, after the client's automatic refresh, means the sign-in has ended: the client has already forgotten the tokens, so show the sign-in form. Never retry in a loop.
+
+## One booking
+
+The customer's own booking (`bookla.bookings.get(id)`, `bookings.md`) does not say what the business's rules allow now. Its `accessToken`, on the booking and on each listed booking, opens the same booking's manage view (`guest-manage-booking.md`), and that answer does. A booking's page reads both:
+
+1. `bookla.bookings.get(id)`: the booking and its `accessToken`.
+2. `bookla.guestBooking.get(accessToken)`: `reschedulingAllowed`, `cancellationAllowed` and `cancellationRefundPercentage`, worked out by the same rules as the customer's own cancel and reschedule; `service` (its `name` and `timeZone`), `resource` and `contactDetails`; and `refund` on a cancelled booking that was paid.
+
+The access token opens this one booking to anyone who holds it: keep it in memory only, never in the address bar, `localStorage`, logs or analytics. If a booking has no `accessToken`, or its manage view fails, show Cancel with no amount (for a paid booking, "Any refund follows the business's cancellation rules") and no Reschedule.
+
+| Show | When |
+|---|---|
+| Reschedule | The manage view's `reschedulingAllowed` is `true`. Otherwise no button; "Changes are no longer possible online" is fine. |
+| Cancel | The booking is in the future, and `confirmed` or `pending`. `cancellationAllowed` is not a permission (`guest-manage-booking.md`, "The buttons"). |
+| What comes back, in the cancel confirmation | Money only for a `confirmed` `prepayment` booking with a price above 0. With `cancellationAllowed` `true`: `price × cancellationRefundPercentage / 100`, rounded down to a whole hundredth, as Bookla refunds it ("You'll get €20.00 back"). With `false`, or a percentage of 0: "You won't get a refund". No other amount: never one from the page's own idea of the rules, and none when the manage view did not answer. |
+
+### Cancel
+
+1. Ask first, with what comes back (above). There is no undo.
+2. `bookla.bookings.cancel(id)`: the customer's own route, with the token. Disable the button while it runs.
+3. Read the booking again (both calls) and draw the page from that, never from the cancel's answer or a change you made in the page. A cancelled paid booking shows its refund: `bookla.account.refund(id)` ("Refunds" below; `404` means none) or the manage view's `refund`, with its `amount` and `status` as the API gave them.
+
+Errors (`bookings.md`): `409` it was already cancelled, so read it again; `500` the refund failed and the booking stays as it was, so read it again and say "We couldn't cancel your booking. Please contact the business."
+
+### Reschedule
+
+1. Free days: `bookla.guestBooking.dates(accessToken, { from, to })`, from now to 3 months later. Then a day's free times: `bookla.guestBooking.times(accessToken, dayRangeInZone(day, timeZone))`, with the manage view's `service.timeZone`. Both are worked out for this booking: its service, resource, length, places and tickets. Read `dates[resourceID]` and `times[resourceID]` with the booking's `resourceID`; a `404` means no free time that day.
+2. The customer picks a time. Show the current time apart ("Current time"); the price stays the same.
+3. Right before sending, fetch that day's times again and check the chosen one is still there: **the move does not check that the time is free.** Then `bookla.bookings.reschedule(id, { startTime })` with the slot's `startTime` exactly as returned.
+4. Read the booking again (both calls) and show the new time.
+
+A stay (`days`), a booking in a repeating series and the errors (`403` the rules no longer allow it, `409` the time is taken) are in `bookings.md` ("Reschedule") and `guest-manage-booking.md` ("Reschedule").
 
 ## Profile
 

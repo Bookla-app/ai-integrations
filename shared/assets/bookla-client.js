@@ -235,7 +235,7 @@ export const BOOKLA_CLIENT_VERSION = "0.1.0";
  * @property {string} [paymentURL] Present when the customer must pay: send them there.
  * @property {string} [paymentExpiresAt] A pending prepayment booking is released at this time unless it is paid.
  * @property {Metadata} [pluginData]
- * @property {string} [accessToken] Lets a guest view, reschedule and cancel this booking. Treat it like a password.
+ * @property {string} [accessToken] Lets a guest view, reschedule and cancel this booking. Treat it like a password. A signed-in customer's bookings have it too: guestBooking.get(accessToken) says what the rules allow now.
  */
 /**
  * A page of the customer's bookings.

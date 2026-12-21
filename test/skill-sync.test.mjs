@@ -1,6 +1,6 @@
-// The booking rules and the verify scripts live in bookla-booking-flow's SKILL.md. The website
-// skill carries the same text, because each skill is installed on its own and an agent reads only
-// the skill it loaded. These tests keep the copies identical: fix both, or the check fails.
+// The booking rules and the verify scripts live in bookla-booking-flow's SKILL.md. The website and
+// customer-accounts skills carry the same text, because each skill is installed on its own and an
+// agent reads only the skill it loaded. These tests keep the copies identical: fix both, or the check fails.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (skill) => readFileSync(path.join(repo, "skills", skill, "SKILL.md"), "utf8");
 const FLOW = "bookla-booking-flow";
-const COPIES = ["bookla-booking-website"];
+const COPIES = ["bookla-booking-website", "bookla-client-accounts"];
 
 /**
  * The text of a `## ` section, from its heading to the next `## ` heading.

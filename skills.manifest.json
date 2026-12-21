@@ -31,6 +31,17 @@
     },
     "bookla-setup-business": {
       "references": ["api-basics.md"]
+    },
+    "bookla-client-accounts": {
+      "references": [
+        "api-basics.md",
+        "client-login.md",
+        "client-area.md",
+        "bookings.md",
+        "guest-manage-booking.md",
+        "ux-rules.md"
+      ],
+      "assets": ["bookla-client.ts", "bookla-client.js"]
     }
   }
 }

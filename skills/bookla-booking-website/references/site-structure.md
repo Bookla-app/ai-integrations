@@ -16,7 +16,7 @@ Every site has the guest pages. The client area adds the account pages.
 | **Manage booking** | One booking from its link: status, time, cancel, reschedule when allowed (`guest-manage-booking.md`). | `guestBooking.*` |
 | *Client area:* **Sign in** | Email, then the emailed code (`client-login.md`, "The form"). | `auth.requestCode()`, `auth.verifyCode()` |
 | *Client area:* **My bookings** | Upcoming first, then past and cancelled (`client-area.md`), each with its service name, time in the company's zone and status. | `bookings.list({ limit: 100, offset })`, every page; `services.list()` |
-| *Client area:* **Booking detail** | One booking, with Cancel for a future `confirmed` or `pending` one, and its refund once cancelled. | `bookings.get()`, `bookings.cancel()`, `account.refund()` |
+| *Client area:* **Booking detail** | One booking, with Cancel for a future `confirmed` or `pending` one, what a cancel gives back, and its refund once cancelled. | `bookings.get()`, `guestBooking.get(accessToken)`, `bookings.cancel()`, `account.refund()` |
 | *Client area:* **Profile and payments** | Name and email (read-only), payments and refunds, Sign out. | `account.profile()`, `account.payments()`, `account.refunds()`, `auth.signOut()` |
 
 Sign-in and My bookings can be one page: the form when signed out, the list when signed in. Profile and payments can be one page too.
@@ -120,12 +120,12 @@ Add `js/config.js` to `.gitignore`. Each page loads it with `await import("./js/
 
 ## The client area
 
-- One storage key for the token pair (for example `bookla.tokens` in `localStorage`), through the client's `getTokens` and `setTokens`. Any script on the page can read `localStorage`, so the account pages load no third-party script the site does not trust (ads, tag managers, chat widgets).
+- One storage key for the token pair (for example `bookla.tokens` in `localStorage`), through the client's `getTokens` and `setTokens`. Any script on any page of the site can read `localStorage`, so the site loads no third-party script it does not trust (ads, tag managers, chat widgets), on any page, not only the account pages.
 - Every account page checks for tokens first. None: show the sign-in form, or go to the sign-in page and come back after. A `401` after the client's own refresh means the sign-in ended: forget the tokens and show the sign-in form.
 - Signed in, the booking page books in the customer's name: the client sends the token, and the page leaves out the `client` details and shows the customer's email instead of the form (`ux-rules.md`, "The booking flow").
 - My bookings: read every page first. The list comes latest start first, 10 a page by default and at most 100, so ask for 100 and read on with `offset` until a page comes back with fewer than 100 (take `total` from the first page only: later pages can answer `0`); only then split upcoming (soonest first) from past and cancelled. The list has each booking's `serviceID`, not its name or zone. Read `services.list()` once and look each one up; show times in that service's `timeZone`. A booking of a service no longer listed shows "Booking" and the time in UTC, named as UTC.
-- Cancel asks first, then calls `bookings.cancel(id)` and fetches the booking again. Mention money only for a `confirmed` `prepayment` booking with a price above 0: the signed-in booking has no refund percentage, so say "Any refund follows the business's cancellation rules" and, once cancelled, show the refund from `account.refund(id)` (`client-area.md`, "Refunds").
-- Rescheduling is not in the account pages of this site: each booking's guest manage link (from Bookla's confirmation email) still works, and the `bookla-client-accounts` skill adds rescheduling.
+- Cancel asks first, saying what comes back, then calls `bookings.cancel(id)` and fetches the booking again. The signed-in booking has no refund percentage, but its `accessToken` opens its manage view, which has it: the confirmation states the refund from that, as `client-area.md` says ("One booking"), and once cancelled the page shows the refund from `account.refund(id)`. Never an amount the API did not give.
+- Rescheduling is not in the account pages of this site: each booking's guest manage link (from Bookla's confirmation email) still works, and the `bookla-client-accounts` skill adds rescheduling (`client-area.md`, "Reschedule").
 - Payments and refunds: amounts with `formatMoney`, dates in the company's zone (the `timeZone` of its services, from `services.list()`).
 - `403 plugin_not_enabled` on sign-in: the page says sign-in isn't available right now and links to booking as a guest (`client-login.md`, "Errors").
 - Sign out calls `auth.signOut()` and goes back to the home page.

@@ -22,7 +22,7 @@ These routes take **no credential**: no key, no token. The copy-in client sends 
 
 ## The token
 
-- It comes in the booking's answer (`accessToken`, see `bookings.md`). Put the manage link on the confirmation page right after booking. Bookla's confirmation emails also carry a manage link.
+- It comes in the booking's answer (`accessToken`, see `bookings.md`), and on each of a signed-in customer's bookings, whose page reads this view for the buttons below (`client-area.md`, "One booking"). Put the manage link on the confirmation page right after booking. Bookla's confirmation emails also carry a manage link.
 - The manage page needs the company ID and the token. The token goes in the address's fragment (`manage.html#<token>`, `/booking/manage#<token>`): a fragment never reaches a server or its logs. The company ID comes from the site's config, or from the fragment too when one page serves several companies. (Bookla's own manage links put both in the path: `/company/{companyID}/bookings/{accessToken}`.)
 - It never expires and cannot be revoked. Treat it like a password: keep it in the page's address or in memory, never in analytics, error reports, logs or `localStorage`. Add `<meta name="referrer" content="no-referrer">` to the manage page so outgoing links do not leak it.
 - One token opens one booking. There is no way to look a booking up by email or ID.

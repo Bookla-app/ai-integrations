@@ -80,8 +80,16 @@ Limits: one code per email per minute and 5 per hour; 10 wrong codes per email p
 ### The form
 
 1. One field: email, `type="email"`, `autocomplete="email"`, and a "Send code" button.
-2. Then one field for the code: `inputmode="numeric"`, `autocomplete="one-time-code"`, `maxlength="6"`, the email shown above it with a "Use another email" link, and "Send a new code" with a countdown from `resendAfter`.
+2. Then, on the same screen, one field for the code: `inputmode="numeric"`, `autocomplete="one-time-code"`, `maxlength="6"`, the email shown above it with a "Use another email" link, and "Send a new code" with a countdown from `resendAfter`.
 3. Keep the email in memory between the two steps. Never store the code.
+
+How the screen behaves:
+
+- **The same words for every email.** After the request, "We sent a code to jane@example.com", whether or not Bookla knows the email.
+- **A new code** only after `resendAfter` seconds: keep "Send a new code" disabled, with its countdown, until then. The new code replaces the old one; clear the code field.
+- **A wrong code** (`401 invalid_code`): "That code is not right or has expired." Do not say which, and do not guess. Keep the email and the code step, clear the field and let the customer type again or ask for a new code.
+- **Too many requests** (`429`): "Too many attempts. Try again in N seconds", N from `err.retryAfter`, and keep the buttons that would send again disabled until then. Never retry on your own.
+- Show each error next to its field, in an element with `role="alert"`, and disable a button while its request runs.
 
 ## Keeping the tokens
 
@@ -100,13 +108,15 @@ const bookla = createBooklaClient({
 });
 ```
 
-`localStorage` is fine for a booking site. Never put the tokens in a URL, analytics or logs.
+`localStorage` is fine for a booking site, with one condition: **any script on any page of the site can read it**, the site's own and every third-party one (ads, tag managers, chat widgets, A/B testing). A script that reads the pair can act as the customer for up to 30 days. So the site loads no third-party script it does not trust, on any page of its origin, not only the account pages. Never put the tokens in a URL, analytics or logs.
+
+When the sign-in ends: the client refreshes once after a `401`, and when the refresh is refused it forgets the pair and the call fails with `401`. Then show the sign-in form, keep what the customer was doing (the choices of a booking), and never retry in a loop.
 
 ## Signing out
 
 `POST /client/auth/logout` with `Authorization: Bearer <refreshToken>` and no body answers `204`. From then on both tokens of the pair are refused. It ends only this sign-in, not the customer's other browsers.
 
-`bookla.auth.signOut()` calls it and forgets the tokens even if the call fails. After signing out, go back to the guest view.
+`bookla.auth.signOut()` calls it and forgets the tokens even if the call fails. After signing out, go to the site's public page, and show nothing of the customer's.
 
 ## Your own accounts
 
@@ -127,9 +137,24 @@ When the site has its own user accounts, its **backend** signs the user in to Bo
 It answers the same token pair as the emailed code. `externalUserID` is the user's ID in the site's own system: Bookla finds or creates the customer by it.
 
 - The backend key is a standard API key with the `company.client.login` permission. It can sign in **any** customer of the business, so it lives only in server code, in a server-only env variable such as `BOOKLA_BACKEND_KEY` (no `NEXT_PUBLIC_`, `VITE_` or `PUBLIC_` prefix). Never in the browser, never in this client, never in the chat.
-- Call it only for a user the site's own sign-in has already checked.
-- Pass the pair to the page, for example in the response of the site's own sign-in, and give it to the client with `bookla.auth.setTokens(tokens)`.
+- Call it only for a user the site's own sign-in has already checked, from a route of the site that answers only that signed-in user (its session cookie), with `Cache-Control: no-store`.
+- `externalUserID` is the user's own, stable ID in the site, not the email (emails change). Bookla finds the customer by it alone, so bookings the person made earlier as a guest are on another customer record and do not show; their manage links keep working.
+- Pass the pair to the page and give it to the client with `bookla.auth.setTokens(tokens)`. From then on the page refreshes the pair itself (the refresh token is the only credential the refresh needs). When the site's own sign-out runs, call `bookla.auth.signOut()` too; when another user signs in on the same browser, sign the first one out of Bookla before setting the new pair.
+- A body that is not JSON answers `400`. Every other failure answers `500`: a wrong key, a key without the permission, a missing field. Log the status, never the key or the body.
 - A website key is refused on this route (`403 client_key_route_not_allowed`), which is why the copy-in client has no method for it.
+
+A server route, in Node (any framework works the same way):
+
+```js
+// Server code only, after the site's own sign-in has checked `user`.
+const res = await fetch(`https://${process.env.BOOKLA_REGION}.bookla.com/api/v1/client/auth/login`, {
+  method: "POST",
+  headers: { "Content-Type": "application/json", "x-api-key": process.env.BOOKLA_BACKEND_KEY },
+  body: JSON.stringify({ companyID: process.env.BOOKLA_COMPANY_ID, externalUserID: String(user.id), email: user.email }),
+});
+if (!res.ok) throw new Error(`Bookla sign-in failed with ${res.status}`);
+const tokens = await res.json(); // { accessToken, refreshToken, expiresIn, expiresAt }: answer it to this user only
+```
 
 ## Outseta members
 

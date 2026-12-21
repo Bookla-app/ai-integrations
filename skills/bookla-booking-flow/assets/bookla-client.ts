@@ -277,7 +277,10 @@ export interface Booking {
   /** A pending prepayment booking is released at this time unless it is paid. */
   paymentExpiresAt?: string;
   pluginData?: Metadata;
-  /** Lets a guest view, reschedule and cancel this booking. Treat it like a password. */
+  /**
+   * Lets a guest view, reschedule and cancel this booking. Treat it like a password. A signed-in
+   * customer's bookings have it too: guestBooking.get(accessToken) says what the rules allow now.
+   */
   accessToken?: string;
 }
 
