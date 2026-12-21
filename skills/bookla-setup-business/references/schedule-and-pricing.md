@@ -46,7 +46,7 @@ Before creating hours on a resource that has some (`list_working_hours`): the sa
 
 ## Closing periods
 
-Days or hours a resource is closed: holidays, a training day, a repair. A closing period blocks every service of the resource, slots included, unless `service_ids` limits it.
+Days or hours a resource is closed: holidays, a training day, a repair. A closing period blocks every service of the resource, slots included. Leave `service_ids` out: the tool offers it, but the times answers ignore it, so a period meant for one service closes them all.
 
 `create_closing_period` on each resource that closes: `start_time` and `end_time` in RFC 3339. A whole day is from its midnight to the next midnight in the company's zone (24 December in Riga: `2027-12-24T00:00:00+02:00` to `2027-12-25T00:00:00+02:00`). A closing period is one-off: a yearly holiday needs one per year.
 
@@ -72,7 +72,7 @@ Before creating classes, `list_slots`. Its `Recurring` line holds the series' ru
 `create_capacity_rule`:
 
 - `group`: `type` "capacity", `spots` (places per class), `priority` 1.
-- `ticket`: `type` "ticket_capacity", `spots` (all tickets together, per event), `spotsPerTicket` `{ <ticket ID>: <most of that ticket> }` with **every** ticket in it: give a ticket with no limit of its own the total, `priority` 1.
+- `ticket`: `type` "ticket_capacity", `spots` (all tickets together, per event), `spotsPerTicket` `{ <ticket ID>: <most of that ticket> }` with **every** ticket in it: give a ticket with no limit of its own the total, `priority` 1. A ticket left out is still sold, with no limit of its own, but the times answer then shows no places for it.
 
 A rule can have a `limitation` (days, hours, dates, resources) for different numbers at some times; then the highest matching priority wins, and a class that no rule matches is not offered. So keep one rule with no `limitation` at priority 1, and give every other rule its own higher priority: which of two matching rules of the same priority wins is not defined. A resource can also have its own limit (`create_resource_capacity_rule`, for a room shared by overlapping classes); when both exist, the lower one applies. Leave that out unless the user asks.
 

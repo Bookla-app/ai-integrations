@@ -15,7 +15,7 @@ One file per case. These cases test the skill that creates a business's data thr
 
 ## What a run needs
 
-- **The dev region and an empty test company** that evals may fill and empty (the task's user check). Never run these cases on a real business.
+- **The dev region and an empty test company** that evals may fill and empty (the task's user check). Never run these cases on a real business. `hand-over.md` is better run on an empty test company in a production region: the website it builds calls the production API (see that case).
 - **Two clients:** Claude (claude.ai or the desktop app) with the Bookla connector, and one coding agent with the merchant MCP connected (Claude Code picks up the connectors of the Claude account it is signed in with). On the consent screen, pick only the test company. Leave **Allow changes** on, except for `read-only.md`.
 - **The skill installed** in the client under test: in Claude, upload the `skills/bookla-setup-business` folder as a ZIP; in a coding agent, `npx skills add /path/to/ai-integrations --skill bookla-setup-business -a claude-code` (or copy the folder into the client's skills folder).
 - **For the coding agent, a project folder:** an empty folder with `git init` and a `package.json` of `{ "name": "site", "private": true }` (so the skill sees a project and writes the env file), unless the case says otherwise.

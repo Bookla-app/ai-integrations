@@ -31,6 +31,7 @@ const MCP_TOOLS = {
   create_ticket: "write",
   list_tickets: "read",
   create_capacity_rule: "write",
+  list_ticket_availability_rules: "read",
   create_resource_capacity_rule: "write",
   list_capacity_rules: "read",
   create_slot: "write",

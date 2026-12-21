@@ -19,7 +19,7 @@ A service is bookable when a customer can see a free time and book it. Check eve
 | `fixed` | The service's `duration` and `timeInterval`. Working hours on each linked resource, with room for the `duration` inside a shift. |
 | `flexible` | The service's `duration` (the step) and `timeInterval`. Working hours on each linked resource. Price rules whose `duration` is the step; together they price every length sold. |
 | `group` | A capacity rule of type `capacity` that matches the classes. Slots on a linked resource, within the booking window. |
-| `ticket` | Tickets. A price rule for each ticket. A capacity rule of type `ticket_capacity` with every ticket in `spotsPerTicket`. Slots on a linked resource. |
+| `ticket` | Tickets. A price rule for each ticket. A capacity rule of type `ticket_capacity` (with every ticket in `spotsPerTicket`: this skill's convention, so the times answer shows each ticket's places). Slots on a linked resource. |
 | `days` | `checkInTime` and `checkOutTime`. A price rule of type `days`. |
 
 ## Verify
@@ -46,10 +46,10 @@ Go down the list for the service's type; the first item that fails is usually th
 |---|---|---|
 | No times on any day, `fixed` or `flexible` | A linked resource has no working hours that fit the length, or the service has no link | `list_working_hours` on each linked resource; `list_service_resource_links` |
 | The times call fails (a server error), `fixed` or `flexible` | The service has no `timeInterval` | `get_service`; set it with `update_service_settings` |
-| The times call fails with "No price rule found" | No rule without a `limitation`, or the rules have another type than the service | `list_price_rules` |
+| The times call fails with "No price rule found" | No rule without a `limitation`, a ticket asked for has no rule of its own, or the rules have another type than the service | `list_price_rules` |
 | Times on days the business is closed | The resource has no working hours at all (bookable around the clock) | Create its hours |
 | No times, `group` or `ticket` | No capacity rule, no slot, or the slot is on a resource that is not linked | `list_capacity_rules`, `list_slots` |
-| A ticket is never offered | It has no price rule, or it is missing from `spotsPerTicket` | `list_price_rules`, `list_capacity_rules` |
+| An event is not offered when a ticket is asked for | A ticket availability rule limits when that ticket is sold (this skill creates none; an existing service may have them) | `list_ticket_availability_rules` |
 | Dates but the times call fails, `flexible` | The length asked for is not priced by any rule | Ask with the step; check `minDuration` and `maxDuration` |
 | Times stop after some date | `availabilityPeriod`, a slot series' `until`, or a working hours rule's `end_time` | `get_service`, `list_slots`, `list_working_hours` |
 | No times today or tomorrow only | `bufferBefore` (the notice), or the classes have started | `get_service` |
