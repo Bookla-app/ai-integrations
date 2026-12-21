@@ -25,6 +25,8 @@ Then send the test hooks paragraph from `../../README.md`.
 - [ ] Checkout shows the checkout's own `price` and goes to its `paymentURL`.
 - [ ] My memberships shows the pass's visits left from `visitsLeft` (equal to what the merchant dashboard shows), its end date from `activeTo` in the company's zone, and its code with a copy button.
 - [ ] Renew asks first, then calls `renew` with the membership's ID and goes to the payment page; a `409 subscription_partial_renew_not_available` offers the shorter period.
+- [ ] The demo company's recurring membership has no "Add to cart" (only the direct purchase), and a recurring membership in My memberships has no Renew; a refunded or cancelled one has none either.
+- [ ] A membership limited by time shows its `timeLeft` in hours ("40 h left" for `P1DT16H`), not the `hours` field alone; lengths read "1 month", "3 months", "1 year", never "30 days 10 hours".
 - [ ] A recurring membership, if the customer has one, offers "Stop renewing" with the choice of when, and "Manage billing" through the portal link; there is no card form of the site's own.
 - [ ] The cart and My memberships pages carry `noindex`.
 - [ ] The common checks (`README.md`).

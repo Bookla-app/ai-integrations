@@ -43,7 +43,7 @@ POST /api/v1/companies/{companyID}/plugins/subscription/client/recurring/portal
     "price": 12000,
     "comparedPrice": 15000,
     "currency": "EUR",
-    "duration": "P3M",
+    "duration": "P91DT6H",
     "serviceIDs": ["00000000-0000-4000-8000-000000000010"],
     "resourceIDs": [],
     "limitations": { "bookingsCount": 10, "maxSpotsPerBooking": 1 },
@@ -56,7 +56,8 @@ POST /api/v1/companies/{companyID}/plugins/subscription/client/recurring/portal
 ```
 
 - `price` is in hundredths of the currency unit; show `comparedPrice`, when higher, crossed out.
-- `duration` is how long a bought membership lasts, from the purchase (`P1M`, `P3M`, `P1Y`).
+- `duration` is how long a bought membership lasts, from its start (see "Durations" below).
+- `limitations.totalDuration` and `maxDuration` are durations too.
 - `serviceIDs` and `resourceIDs` say what it can be used for; empty means no limit.
 - `limitations`, all optional: `bookingsCount` (number of visits), `totalDuration` (total time, for example `PT8H`), `maxDuration` (the longest single booking), `daysOfWeek`, `times` (`[{ startTime, endTime }]`, hours it can be used), `maxSpotsPerBooking`, `maxTicketsPerBooking`. Turn them into plain lines: "10 visits", "Weekdays 9:00–17:00".
 - `recurringEnabled`: it renews and charges every `recurringIntervalCount` × `recurringInterval` (`day`, `week`, `month`, `year`). Say "€120.00 every month".
@@ -109,6 +110,7 @@ Answer:
 - Send the customer to `paymentURL`. The memberships stay `pending_payment` until it is paid, and lapse if it is not paid by `expiresAt` (15 minutes by default).
 - With a gift card: `price` is what is left to pay after the card, and `appliedCode` is `{ type, code, reference, amount, remainingBalance, currency }`. `code` there is masked (`****-CD34`): show it, never the code the customer typed.
 - When the card covers everything: `price` is `0`, `paymentURL` is empty and the memberships are already `active`. Skip the payment and show the success page.
+- **Decide by the items' `status`, never by `price` alone.** A free membership bought without a code also answers `price` `0` and no `paymentURL`, but its items stay `pending_payment` and lapse: nothing activates it. And a renewal while the Subscriptions plugin is off answers `200` with an empty body (no `items`). Both mean "not completed": say "This couldn't be completed. Please contact the business."
 - Show `price` and `tax` as returned; do not recompute them.
 - Disable the button while the request runs: a second call buys a second membership.
 
@@ -148,7 +150,7 @@ The code field on a purchase page:
     "code": "M7Q2-KX4P",
     "status": "active",
     "activeFrom": "2026-06-10T12:03:00Z",
-    "duration": "P3M",
+    "duration": "P91DT6H",
     "activeTo": "2026-09-09T18:03:00Z",
     "limitations": { "bookingsCount": 10 },
     "visitsLeft": 7
@@ -157,7 +159,7 @@ The code field on a purchase page:
 ```
 
 - **Use it**: the membership's `code` is sent as the booking's `code` (`codes.md`); the booking is then covered by the membership. Offer the customer's active memberships as a choice at checkout instead of asking them to type the code.
-- **What is left**: `visitsLeft` (a whole number) for a membership limited by visits (`limitations.bookingsCount`), `timeLeft` (ISO 8601, such as `PT5H30M`) for one limited by total time (`limitations.totalDuration`). Show them as they come: "7 of 10 visits left", "5 h 30 min left". They are on these two reads only, and only for an `active` membership with that limit; a membership has one limit or neither. Neither field means it is not limited that way ("Unlimited visits"). `0` and `PT0S` mean nothing is left. Never count visits from bookings, and never subtract.
+- **What is left**: `visitsLeft` (a whole number) for a membership limited by visits (`limitations.bookingsCount`), `timeLeft` (a duration in days and hours, such as `P1DT16H` for 40 hours) for one limited by total time (`limitations.totalDuration`). Show them as they come: "7 visits left" (not "of 10": visits that roll over can make it more), "40 h left" (hours and minutes from `parseDuration(timeLeft).totalSeconds`, not its `hours` field). They are on these two reads only, and only for an `active` membership with that limit; a membership has one limit or neither. Neither field means it is not limited that way ("Unlimited visits"). `0` and `PT0S` mean nothing is left. Never count visits from bookings, and never subtract.
 - **They are worked out now.** Visits and time can lapse, and the booking check counts at the booking's start, so a booking far ahead can find less than `visitsLeft` says today. The check before booking (`codes.md`) has the last word.
 - **Until when**: `activeTo`, the instant the membership ends. Show it as a date in the company's zone: "Valid until 9 September 2026" for an `active` one, "Ended on …" for an ended one. Never add `duration` to `activeFrom` yourself: Bookla stores a month as 730 hours and a year as 365 days, so a calendar month gives another date. `activeTo` is absent while a purchase waits for its payment (`pending_payment`) or after it `failed`. `expiresAt` is only the payment deadline of a `pending_payment` purchase.
 - `activeFrom` can be later than the purchase: show "Starts on …" while it is in the future.
@@ -169,19 +171,25 @@ The code field on a purchase page:
 
 `POST .../client/purchases/renew` with `{ "ids": ["<membership id>"], "allowPartialRenewal": false }` buys another period of the customer's memberships at today's price. It answers like a purchase, with a `paymentURL`.
 
+- Offer it only for a one-off membership that is `active` or has ended (`inactive`). Bookla does not stop a renewal of a recurring membership (it would charge a one-off period on top of the automatic one) or of a `refunded`, `cancelled` or `awaiting_refund` one, so the page must. The contract does not say whether it is recurring: match its `subscriptionID` to the list's `recurringEnabled`.
+
 - `409 subscription_partial_renew_not_available`: the business stops selling the membership before a full new period would end. Offer the shorter period with `allowPartialRenewal: true`, priced for the time left.
 - `409 one_or_more_items_have_expired`: this membership ended too long ago to renew (past the business's renewal window). Offer a new purchase instead.
 - Renewals take no code and no add-ons.
 
 ## Cart (signed in)
 
-For buying several memberships in one payment:
+For buying several one-off memberships in one payment. **Never a recurring membership:** checkout charges it once as a one-off payment, and it never renews (nothing for "Stop it" or "Card and invoices" to act on). Recurring ones are bought only with `POST .../client/purchases`, so offer "Add to cart" only where `recurringEnabled` is `false`.
 
 - `POST .../client/cart` with `{ "items": [{ "subscriptionID": "...", "addons": [] }] }` adds them. The same membership twice in one call becomes **one** row; to add two, call twice. The add-ons are checked straight away.
 - `GET .../client/cart` answers `{ items, expiresAt }`. The cart is held for a short time (`expiresAt`, 15 minutes by default).
 - `DELETE .../client/cart/{itemID}` removes a row, with its add-ons.
 - `POST .../client/cart/checkout` with `{}` or `{ "code": "AB12-CD34" }` answers like a purchase. Each checkout gives a new `paymentURL`: always use the latest one. Prices are taken at checkout, so show the checkout's amounts. `409 cart_is_empty` when there is nothing to pay.
 - `POST .../client/cart/validate-code` with `{ "code": "..." }` previews a gift card code on the cart.
+
+## Durations
+
+Bookla answers every duration (`duration`, a gift card's `validityDuration`, `totalDuration`, `timeLeft`) in days and hours, never months or years: a month is stored as 730 hours and a year as 365 days. So `P1M` comes back as `P30DT10H`, `P3M` as `P91DT6H`, and `P1Y` as `P365D`. To name a length, take its hours, `parseDuration(d).totalSeconds / 3600`: a whole multiple of 8,760 is that many years ("1 year"), of 730 that many months ("3 months"), of 168 weeks, of 24 days; anything else, days and hours. This names a length; it never makes a date (use `activeTo`).
 
 ## Recurring memberships (signed in)
 

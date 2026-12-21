@@ -14,7 +14,7 @@ One file per case. Run each in Claude Code and in Codex, from a new chat in the 
 
 What the `bookla-booking-flow` cases need (a `fixed` service with the `instant` policy), plus:
 
-- the **Subscriptions** plugin on, with one membership (for example "Monthly unlimited") and one pass limited by visits ("10 classes", `bookingsCount` 10) that covers the `fixed` service;
+- the **Subscriptions** plugin on, with one recurring membership (for example "Monthly unlimited", billed every month), one membership limited by total time (for example "10 hours of court time") and one pass limited by visits ("10 classes", `bookingsCount` 10) that covers the `fixed` service;
 - the **Gift Cards** plugin on, with one `custom` gift card (for example €20 to €200) and one active gift card code with a balance, for `code-preview.md`;
 - a **payment provider in test mode**, and the business's return addresses pointing at the case's site;
 - the **Emails** plugin with customer templates for a purchased membership and a purchased gift card;
