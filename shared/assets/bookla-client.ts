@@ -702,9 +702,16 @@ export interface MembershipContract {
   /** The code that books with this membership. */
   code?: string;
   activeFrom?: string;
+  /** When the membership ends. Absent while `pending_payment` and after `failed`. Never add `duration` to `activeFrom` yourself. */
+  activeTo?: string;
+  /** The payment deadline of a `pending_payment` purchase. */
   expiresAt?: string;
   duration?: string;
   limitations?: Metadata;
+  /** Visits left now, for an `active` membership limited by visits. Only on myPurchases and myPurchase. */
+  visitsLeft?: number;
+  /** Booking time left now (ISO 8601, for example `PT5H30M`), for an `active` membership limited by total time. Only on myPurchases and myPurchase. */
+  timeLeft?: string;
   addons?: PurchasedAddon[];
   metaData?: Metadata;
 }
@@ -824,6 +831,8 @@ export interface GiftCardOrder {
   validUntil?: string;
   expiresAt?: string;
   giftCardName?: string;
+  /** What is left on the card, in hundredths of `currency`. Only on myPurchases and myPurchase, not on the purchase answer. */
+  balance?: number;
   usages?: GiftCardUsage[];
   metaData?: Metadata;
   createdAt?: string;

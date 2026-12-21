@@ -60,7 +60,7 @@ POST /api/v1/companies/{companyID}/plugins/subscription/client/recurring/portal
 - `serviceIDs` and `resourceIDs` say what it can be used for; empty means no limit.
 - `limitations`, all optional: `bookingsCount` (number of visits), `totalDuration` (total time, for example `PT8H`), `maxDuration` (the longest single booking), `daysOfWeek`, `times` (`[{ startTime, endTime }]`, hours it can be used), `maxSpotsPerBooking`, `maxTicketsPerBooking`. Turn them into plain lines: "10 visits", "Weekdays 9:00–17:00".
 - `recurringEnabled`: it renews and charges every `recurringIntervalCount` × `recurringInterval` (`day`, `week`, `month`, `year`). Say "€120.00 every month".
-- If the call fails (for example the plugin is off), hide the memberships section.
+- If the call fails, hide the memberships section. With the Subscriptions plugin off it answers `500`, not an empty list.
 
 Membership add-ons (towel service, locker) come from `bookla.addons.forMembership(id)` (`addons.md`).
 
@@ -116,6 +116,13 @@ Answer:
 
 `POST .../client/purchases/validate-code` takes the same body, with `code` required. It buys nothing, reserves nothing, and creates no customer. Answer: `{ originalPrice, price, currency, tax, taxRate, taxInclusive, addonsPrice, appliedCode }`. `price: 0` means the purchase will be free.
 
+The code field on a purchase page:
+
+1. Label it "Gift card code": a promo code or a membership code is refused here.
+2. On "Apply", preview with the exact items the customer is about to buy. On `200`, show `originalPrice` crossed out, `price` as the price, and `appliedCode.remainingBalance` as what stays on the card. On an error, show the error next to the field and keep the code out of the purchase.
+3. Send `code` with the purchase only after a preview answered `200` for the same items. A code typed but not previewed is previewed first; a change to the items previews again or drops the code.
+4. After buying, show the purchase's own `price` and `appliedCode`: they are what was charged.
+
 ### Errors
 
 | Status | `code` | Meaning |
@@ -142,16 +149,21 @@ Answer:
     "status": "active",
     "activeFrom": "2026-06-10T12:03:00Z",
     "duration": "P3M",
-    "limitations": { "bookingsCount": 10 }
+    "activeTo": "2026-09-09T18:03:00Z",
+    "limitations": { "bookingsCount": 10 },
+    "visitsLeft": 7
   }
 ]
 ```
 
 - **Use it**: the membership's `code` is sent as the booking's `code` (`codes.md`); the booking is then covered by the membership. Offer the customer's active memberships as a choice at checkout instead of asking them to type the code.
-- **Visits**: the customer routes return neither the bookings made with a membership nor the visits left. Do not show a count. Rely on the check before booking (`codes.md`), which answers `canApply: false` when nothing is left.
-- **Until when**: an `active` membership lasts `duration` from `activeFrom` (which can be later than the purchase). Show that end date. `expiresAt` is only the payment deadline of a `pending_payment` purchase; it is gone once the membership is active.
+- **What is left**: `visitsLeft` (a whole number) for a membership limited by visits (`limitations.bookingsCount`), `timeLeft` (ISO 8601, such as `PT5H30M`) for one limited by total time (`limitations.totalDuration`). Show them as they come: "7 of 10 visits left", "5 h 30 min left". They are on these two reads only, and only for an `active` membership with that limit; a membership has one limit or neither. Neither field means it is not limited that way ("Unlimited visits"). `0` and `PT0S` mean nothing is left. Never count visits from bookings, and never subtract.
+- **They are worked out now.** Visits and time can lapse, and the booking check counts at the booking's start, so a booking far ahead can find less than `visitsLeft` says today. The check before booking (`codes.md`) has the last word.
+- **Until when**: `activeTo`, the instant the membership ends. Show it as a date in the company's zone: "Valid until 9 September 2026" for an `active` one, "Ended on …" for an ended one. Never add `duration` to `activeFrom` yourself: Bookla stores a month as 730 hours and a year as 365 days, so a calendar month gives another date. `activeTo` is absent while a purchase waits for its payment (`pending_payment`) or after it `failed`. `expiresAt` is only the payment deadline of a `pending_payment` purchase.
+- `activeFrom` can be later than the purchase: show "Starts on …" while it is in the future.
 - **What the list holds**: only paid memberships, in these statuses: `active`; `awaiting_refund` (payment received but could not be used; the business will refund it: say "contact the business"); `refunded`; `cancelled`; `inactive`. A purchase still waiting for its payment (`pending_payment`) or whose payment failed (`failed`) is not listed: a just-bought membership appears once the payment is confirmed. Read those two from the purchase answer or `GET .../client/purchases/{itemID}`, which returns one in any status.
 - `addons` appears only when the membership has add-ons.
+- The `items` of the purchase, renew and checkout answers carry `activeTo` under the same rule, but never `visitsLeft` or `timeLeft`; the cart (`GET .../client/cart`) carries none of the three.
 
 ### Renew
 

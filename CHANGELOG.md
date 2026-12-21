@@ -13,6 +13,7 @@ The first release.
 - `bookla-booking-flow`: adds online booking to an existing website, page, component or app, for every Bookla service type.
 - `bookla-booking-website`: builds a booking website, with a customer area where clients sign in with an emailed code when wanted.
 - `bookla-client-accounts`: adds a customer account area to a site: sign-in with an emailed code or the site's own accounts, my bookings, cancel and reschedule within the business's rules, payments and refunds.
+- `bookla-memberships-gift-cards`: sells memberships, class passes and gift cards on a site, with the gift card code previewed before buying, a cart, and the customer's memberships and gift cards with what is left on them.
 - `bookla-setup-business`: sets up a business in Bookla through the Bookla merchant connector (services, schedules, prices and places) and hands the IDs and the website key to the website skills.
 
 ### Install

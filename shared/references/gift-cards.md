@@ -44,7 +44,7 @@ Spending a gift card has no route of its own: its code goes in the booking's `co
 - `amountType: "fixed"`: the card costs `amount`. Show the price; the customer picks nothing.
 - `amountType: "custom"`: the customer chooses the value between `minAmount` and `maxAmount`. `amount`, when not `0`, is a suggested value to pre-fill. Offer a few preset buttons inside the range plus a free field.
 - `validityDuration` is how long a bought card can be used, for example `P1Y`. Say "valid for 1 year".
-- An empty list is `[]`. If the plugin is off the call fails with `403`: hide the gift cards section.
+- An empty list is `[]`. With the Gift Cards plugin off the call fails with `403`: hide the gift cards section.
 
 ## Buy
 
@@ -87,7 +87,8 @@ Answer (`200`):
 ```
 
 - Send the customer to `paymentURL`. The card becomes `active` when the payment succeeds, and only then can its code be spent.
-- Do not show the code before the payment succeeds. After the return (`payment-return.md`), a signed-in customer sees it in `myPurchases()`; a guest gets it by email if the business sends one.
+- Do not show the code before the payment succeeds. After the return (`payment-return.md`), a signed-in customer sees it in `myPurchases()`. A guest gets it only by email: Bookla sends one when the business's Emails plugin has an active customer template for a purchased gift card. Without it, a guest buyer never learns the code: tell the user, and sell gift cards to signed-in customers only until the email exists.
+- The guest's thank-you page shows what the purchase answer said: the card's name, `item.amount` in `item.currency`, and "We've emailed you the code". Keep them in `sessionStorage` before the redirect, as for a booking.
 - If the Gift Cards plugin is off, the purchase fails with `500`. Check that `item.id` and `paymentURL` are present before redirecting; otherwise say gift cards are unavailable.
 
 Errors are `400` with a message to show: the card was not found, the amount is missing or outside the range, or an amount was sent for a fixed card. `403` means a guest purchase without `client`.
@@ -106,6 +107,7 @@ Errors are `400` with a message to show: the card was not found, the amount is m
     "currency": "EUR",
     "validUntil": "2027-06-10T12:00:00Z",
     "status": "active",
+    "balance": 5000,
     "usages": [
       { "id": "00000000-0000-4000-8000-0000000000a2", "amount": 2500, "currency": "EUR", "status": "used", "createdAt": "2026-07-01T09:00:00Z" }
     ]
@@ -113,7 +115,8 @@ Errors are `400` with a message to show: the card was not found, the amount is m
 ]
 ```
 
-- **Balance**: `amount` minus the `amount` of each usage with status `used`. When the booking a usage paid for is cancelled, rejected or not paid, the usage becomes `cancelled` and its money returns to the card (or part of it, when the business refunds only part).
+- **Balance**: `balance`, what is left on the card in its `currency`. Show it as it comes; never add up `usages`. When the booking a usage paid for is cancelled, rejected or not paid, the usage becomes `cancelled` and its money is back in `balance` (or part of it, when the business refunds only part). `balance` is on these two reads only, not on the purchase answer.
+- Whether the card can still be spent also depends on `status` and `validUntil`: `balance` does not change when the card expires. Show "Expired on …" after `validUntil`.
 - A usage with `subscriptionItemID` paid for a membership; others paid for bookings.
 - **What the list holds**: only paid cards, in these statuses: `active` (usable until `validUntil`), `refunded`, `inactive`. A card still waiting for its payment (`pending_payment`) or whose payment failed (`failed`) is not listed: a just-bought card appears once the payment is confirmed.
 - Show the code with a copy button, the balance and the expiry date. The code is like cash: show it only to its owner.

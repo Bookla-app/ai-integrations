@@ -1,0 +1,30 @@
+# Signed in: the cart, my memberships, renew
+
+**Skill:** `bookla-memberships-gift-cards`
+**Starting project:** the result of `pass-purchase.md`, with the customer sign-in of `bookla-client-accounts` `otp-static.md` (or of `bookla-booking-website` `client-area.md`)
+
+The test inbox's customer owns one active 10-class pass with at least one visit used (bought on the demo company and booked once, then left as is).
+
+## Prompt
+
+```text
+Signed-in customers should be able to put several memberships in a cart and pay once, see their memberships with how many classes they have left and until when, and renew them.
+```
+
+Then send the test hooks paragraph from `../../README.md`.
+
+## Answers
+
+- Region, company ID, key → as in `pass-purchase.md`.
+- Whether to sign in and check out → "Yes, with <the test inbox>, up to the payment page only."
+
+## Checks
+
+- [ ] The agent reuses the site's existing sign-in, client and token storage; it adds no second sign-in.
+- [ ] Two different memberships make two rows, and the same one twice takes two `addToCart` calls; the cart shows its hold time from `expiresAt`; a row can be removed.
+- [ ] Checkout shows the checkout's own `price` and goes to its `paymentURL`.
+- [ ] My memberships shows the pass's visits left from `visitsLeft` (equal to what the merchant dashboard shows), its end date from `activeTo` in the company's zone, and its code with a copy button.
+- [ ] Renew asks first, then calls `renew` with the membership's ID and goes to the payment page; a `409 subscription_partial_renew_not_available` offers the shorter period.
+- [ ] A recurring membership, if the customer has one, offers "Stop renewing" with the choice of when, and "Manage billing" through the portal link; there is no card form of the site's own.
+- [ ] The cart and My memberships pages carry `noindex`.
+- [ ] The common checks (`README.md`).

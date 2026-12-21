@@ -42,6 +42,19 @@
         "ux-rules.md"
       ],
       "assets": ["bookla-client.ts", "bookla-client.js"]
+    },
+    "bookla-memberships-gift-cards": {
+      "references": [
+        "api-basics.md",
+        "memberships.md",
+        "gift-cards.md",
+        "codes.md",
+        "payment-return.md",
+        "client-login.md",
+        "addons.md",
+        "ux-rules.md"
+      ],
+      "assets": ["bookla-client.ts", "bookla-client.js"]
     }
   }
 }

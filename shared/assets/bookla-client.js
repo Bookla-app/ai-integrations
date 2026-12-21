@@ -619,9 +619,12 @@ export const BOOKLA_CLIENT_VERSION = "0.1.0";
  * @property {string} [clientID]
  * @property {string} [code] The code that books with this membership.
  * @property {string} [activeFrom]
- * @property {string} [expiresAt]
+ * @property {string} [activeTo] When the membership ends. Absent while `pending_payment` and after `failed`. Never add `duration` to `activeFrom` yourself.
+ * @property {string} [expiresAt] The payment deadline of a `pending_payment` purchase.
  * @property {string} [duration]
  * @property {Metadata} [limitations]
+ * @property {number} [visitsLeft] Visits left now, for an `active` membership limited by visits. Only on myPurchases and myPurchase.
+ * @property {string} [timeLeft] Booking time left now (ISO 8601, for example `PT5H30M`), for an `active` membership limited by total time. Only on myPurchases and myPurchase.
  * @property {PurchasedAddon[]} [addons]
  * @property {Metadata} [metaData]
  */
@@ -724,6 +727,7 @@ export const BOOKLA_CLIENT_VERSION = "0.1.0";
  * @property {string} [validUntil]
  * @property {string} [expiresAt]
  * @property {string} [giftCardName]
+ * @property {number} [balance] What is left on the card, in hundredths of `currency`. Only on myPurchases and myPurchase, not on the purchase answer.
  * @property {GiftCardUsage[]} [usages]
  * @property {Metadata} [metaData]
  * @property {string} [createdAt]

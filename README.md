@@ -4,13 +4,14 @@
 
 ## Bookla skills
 
-Agent Skills that teach an AI agent to add online booking with Bookla: services and free times, guest checkout with payment, the payment return, managing a booking, codes, add-ons and customer sign-in. Each skill in `skills/` is a self-contained folder.
+Agent Skills that teach an AI agent to add online booking with Bookla: services and free times, guest checkout with payment, the payment return, managing a booking, codes, add-ons and customer sign-in, and selling memberships and gift cards. Each skill in `skills/` is a self-contained folder.
 
 | Skill | What it does | What it needs |
 |---|---|---|
 | `bookla-booking-flow` | Adds booking to an existing website, page, component or app: a service picker, free times, a guest checkout with payment, the confirmation and a manage-booking page. | A company ID and a website key. No connector. |
 | `bookla-booking-website` | Builds a booking website, with a customer area where clients sign in with an emailed code when wanted. | A company ID and a website key. No connector. |
 | `bookla-client-accounts` | Adds a customer account area to a site: sign-in with an emailed code (or the site's own accounts, through its server), my bookings, cancel and reschedule within the business's rules, payments and refunds. | A company ID and a website key, and the business's Client Login plugin on. No connector. |
+| `bookla-memberships-gift-cards` | Sells memberships, class passes and gift cards on a site: the business's products, a purchase that goes to the payment page, a gift card code previewed before buying, a cart, and pages where signed-in customers see the visits or time left, end dates, balances and renewal. | A company ID and a website key, and the business's Subscriptions or Gift Cards plugin on (Client Login for the signed-in pages). No connector. |
 | `bookla-setup-business` | Sets up the business in Bookla: services, staff, rooms and units, working hours, class and event schedules, prices and places. Hands the company ID and the service IDs to the website skills above, and a website key when the connector is signed in to the hosted server (Claude, or the Claude Code plugin). | The Bookla merchant connector. |
 
 The website skills work without the merchant connector, in any agent: put the region (`eu` or `us`), the company ID and a website key in the project's env file, and the site calls the Bookla client API with them. A website key is made for browsers and safe to ship in a web page. Ask the merchant connector for one, or make one through the API: see [API keys](https://docs.bookla.com/docs/development/api-keys/create).
