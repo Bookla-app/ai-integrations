@@ -71,7 +71,7 @@ Each plugin carries its own copy of the `bookla-merchant` skill (`<provider>/boo
 
 ## Skills
 
-Agent Skills that help a coding agent add Bookla booking to a website: availability, guest booking, payment return, managing a booking, codes, add-ons, customer sign-in, memberships and gift cards. Each skill in `skills/` is a self-contained folder that works straight from GitHub. Sites built with them call the Bookla client API with a website key, which is safe to ship in browser code.
+Agent Skills that help a coding agent add Bookla booking to a website: availability, guest booking, payment return, managing a booking, codes, add-ons, customer sign-in, memberships and gift cards. Each skill in `skills/` is a self-contained folder that works straight from GitHub. Sites built with them call the Bookla client API with a website key, which is safe to ship in browser code. One skill, `bookla-setup-business`, uses the Bookla merchant connector instead: it sets up the business in Bookla (services, schedules, prices) and makes the website key the others use.
 
 Install commands and the list of skills will be added with the first release.
 

@@ -5,7 +5,8 @@
 //   BOOKLA_DEMO_REGION=eu BOOKLA_DEMO_COMPANY_ID=… BOOKLA_DEMO_API_KEY=… node live-client.mjs
 //   node live-client.mjs --fake      the same against the local fake API
 //
-// Optional: BOOKLA_DEMO_SERVICE_ID (which service to book), SMOKE_CLIENT_EMAIL.
+// Optional: BOOKLA_DEMO_SERVICE_ID (which service to book), SMOKE_CLIENT_EMAIL, BOOKLA_DEMO_BASE_URL (a company
+// outside the production regions, such as the dev region).
 
 import { fileURLToPath } from "node:url";
 import { BooklaError, createBooklaClient, dayRangeInZone } from "../../shared/assets/bookla-client.js";

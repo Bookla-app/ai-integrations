@@ -9,7 +9,8 @@ import { FAKE_API_KEY, FAKE_COMPANY_ID } from "./fake-api.mjs";
  * @property {"eu" | "us"} region
  * @property {string} companyId
  * @property {string} apiKey
- * @property {string} [baseUrl] Set offline: the fake API.
+ * @property {string} [baseUrl] Offline: the fake API. Live: BOOKLA_DEMO_BASE_URL when set (a company outside the
+ *   production regions, such as the dev region), otherwise unset and the region's own address is used.
  * @property {string} [serviceId] Book this service instead of the first fixed instant one.
  * @property {boolean} expectPayment The service is paid online: expect the redirect to a paymentURL.
  * @property {string} [code] A code that applies to the booking: test the code field with it.
@@ -52,6 +53,10 @@ export function smokeEnv(env = process.env) {
   const region = env.BOOKLA_DEMO_REGION || "eu";
   if (region !== "eu" && region !== "us") throw new Error('BOOKLA_DEMO_REGION must be "eu" or "us"');
   if (live && !env.BOOKLA_DEMO_COMPANY_ID) throw new Error("BOOKLA_DEMO_COMPANY_ID is required with BOOKLA_DEMO_API_KEY");
+  const liveBase = env.BOOKLA_DEMO_BASE_URL || undefined;
+  if (liveBase && !/^https?:\/\/[^/]+(\/.*)?\/api\/v1$/.test(liveBase)) {
+    throw new Error("BOOKLA_DEMO_BASE_URL must be an http(s) address ending in /api/v1");
+  }
   const sitePort = Number(env.SMOKE_SITE_PORT || 4173);
   const generated = Boolean(env.SMOKE_SITE_DIR || env.SMOKE_SITE_URL);
   const fakePort = Number(env.SMOKE_FAKE_API_PORT || 4174);
@@ -62,7 +67,7 @@ export function smokeEnv(env = process.env) {
     region,
     companyId: live ? String(env.BOOKLA_DEMO_COMPANY_ID) : FAKE_COMPANY_ID,
     apiKey: live ? String(env.BOOKLA_DEMO_API_KEY) : FAKE_API_KEY,
-    baseUrl: live ? undefined : `http://127.0.0.1:${fakePort}/api/v1`,
+    baseUrl: live ? liveBase : `http://127.0.0.1:${fakePort}/api/v1`,
     serviceId: env.BOOKLA_DEMO_SERVICE_ID || undefined,
     expectPayment: env.SMOKE_EXPECT_PAYMENT === "1",
     code: env.SMOKE_CODE || undefined,

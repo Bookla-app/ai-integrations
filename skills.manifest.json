@@ -28,6 +28,9 @@
         "ux-rules.md"
       ],
       "assets": ["bookla-client.ts", "bookla-client.js"]
+    },
+    "bookla-setup-business": {
+      "references": ["api-basics.md"]
     }
   }
 }

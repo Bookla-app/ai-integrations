@@ -77,6 +77,7 @@ Optional settings:
 
 | Variable | Meaning |
 |---|---|
+| `BOOKLA_DEMO_BASE_URL` | Live only: the API's base URL, ending in `/api/v1`, for a company outside the production regions (the dev region, where the `bookla-setup-business` cases run). The site and the test then call it instead of `eu.bookla.com` or `us.bookla.com`. |
 | `BOOKLA_DEMO_SERVICE_ID` | Book this service. Default: the first `fixed` service with the `instant` policy (no payment, no waiting for the business). `live-client.mjs` chooses the same way. Offline with the hand-written page, it runs one booking test with this service instead of the eleven, and no services check (the page then lists only that service). |
 | `SMOKE_EXPECT_PAYMENT` | `1`: the service is paid online, so the booking must answer with a `paymentURL` and the site must go there. |
 | `SMOKE_CODE` | A code that applies to the booked service, for a code case: the test then runs twice, with this code and with an invalid one. Offline: `SMOKE10`. Live, the demo code must have no usage limit, as each run uses it. |

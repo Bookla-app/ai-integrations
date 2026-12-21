@@ -115,6 +115,16 @@ test("smokeEnv books on the fake API unless the demo key is set", () => {
   assert.throws(() => smokeEnv({ BOOKLA_DEMO_REGION: "eu-west" }), /must be "eu" or "us"/);
 });
 
+test("smokeEnv: a live run outside the production regions takes BOOKLA_DEMO_BASE_URL", () => {
+  const demo = { BOOKLA_DEMO_API_KEY: "k", BOOKLA_DEMO_COMPANY_ID: "c" };
+  const dev = smokeEnv({ ...demo, BOOKLA_DEMO_BASE_URL: "https://api.dev.example/api/v1" });
+  assert.deepEqual([dev.live, dev.baseUrl], [true, "https://api.dev.example/api/v1"]);
+  // Offline it is ignored: the fake API answers.
+  assert.equal(smokeEnv({ BOOKLA_DEMO_BASE_URL: "https://api.dev.example/api/v1" }).baseUrl, "http://127.0.0.1:4174/api/v1");
+  assert.throws(() => smokeEnv({ ...demo, BOOKLA_DEMO_BASE_URL: "https://api.dev.example" }), /ending in \/api\/v1/);
+  assert.throws(() => smokeEnv({ ...demo, BOOKLA_DEMO_BASE_URL: "api.dev.example/api/v1" }), /ending in \/api\/v1/);
+});
+
 test("smokeEnv: a generated site also runs offline, and the case settings are read", () => {
   // Offline, the spec sends a generated site's calls to eu/us.bookla.com to the fake API.
   const offline = smokeEnv({ SMOKE_SITE_DIR: "/tmp/site" });
