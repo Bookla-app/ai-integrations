@@ -9,11 +9,13 @@
   </head>
   <body>
     <!-- The client area of the hand-written smoke-test site: sign in with an emailed code, see my
-         bookings (a guest booking made with the same email included), cancel one, sign out. -->
+         bookings (a guest booking made with the same email included), cancel one with what comes
+         back, reschedule one when the business's rules allow it, see payments and refunds, sign out. -->
     <main>
       <h1 id="title" tabindex="-1">My bookings</h1>
       <p id="error" role="alert" hidden></p>
 
+      <p id="sign-in-error" data-testid="sign-in-error" role="alert" hidden></p>
       <form id="email-step" novalidate hidden>
         <label for="sign-in-email">Email</label>
         <input id="sign-in-email" data-testid="sign-in-email" type="email" autocomplete="email" required />
@@ -25,6 +27,7 @@
         <label for="sign-in-code">Code</label>
         <input id="sign-in-code" data-testid="sign-in-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required />
         <button type="submit" data-testid="verify-code">Sign in</button>
+        <button type="button" data-testid="resend-code" id="resend-code" disabled>Send a new code</button>
         <button type="button" id="other-email">Use another email</button>
       </form>
 
@@ -32,6 +35,8 @@
         <p id="who"></p>
         <p id="loading">Loading your bookings…</p>
         <ul id="bookings" class="bookings"></ul>
+        <h2>Payments</h2>
+        <ul id="payments" class="bookings"></ul>
         <button type="button" data-testid="sign-out" id="sign-out">Sign out</button>
       </section>
       <p><a href="./">Book a time</a></p>

@@ -79,3 +79,26 @@ export function serviceNamedBy(text, names) {
   const found = [...new Set(names)].filter((name) => lines.has(squash(name)));
   return found.length === 1 ? found[0] : undefined;
 }
+
+/**
+ * The money amounts a text shows in a currency, in hundredths: "€20.00", "€ 20", "20,00 €", "EUR
+ * 1,234.50", "1.234,50 EUR". Only numbers next to the currency's sign or code count, so a percentage
+ * ("50%"), a date or a time in the same text is not read as money.
+ * @param {string} text
+ * @param {string} [currency] ISO 4217 code; its sign too for EUR, USD and GBP.
+ * @returns {number[]}
+ */
+export function moneyIn(text, currency = "EUR") {
+  const sign = { EUR: "€", USD: "$", GBP: "£" }[currency];
+  const mark = sign ? `(?:${currency}|\\${sign})` : currency;
+  const number = "(\\d{1,3}(?:[ ,.\\u00a0\\u202f]\\d{3})*(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)";
+  const found = [];
+  const re = new RegExp(`${mark}\\s?${number}(?![\\d%])|(?<![\\d.,])${number}\\s?${mark}`, "gi");
+  for (const m of String(text ?? "").matchAll(re)) {
+    const raw = (m[1] ?? m[2]).replace(/[\s  ]/g, "");
+    const decimals = /[.,](\d{1,2})$/.exec(raw);
+    const whole = (decimals ? raw.slice(0, -decimals[0].length) : raw).replace(/[.,]/g, "");
+    found.push(Number(whole) * 100 + (decimals ? Number(decimals[1].padEnd(2, "0")) : 0));
+  }
+  return found;
+}

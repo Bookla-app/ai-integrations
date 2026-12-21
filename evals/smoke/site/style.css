@@ -37,6 +37,10 @@ form {
   display: grid;
   gap: 0.25rem;
 }
+/* A display rule above would otherwise show an element marked hidden. */
+[hidden] {
+  display: none !important;
+}
 input {
   min-height: 44px;
   padding: 0.25rem 0.5rem;

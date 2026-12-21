@@ -32,6 +32,8 @@ import { FAKE_API_KEY, FAKE_COMPANY_ID } from "./fake-api.mjs";
  * @property {boolean} clientArea The site has a client area: run the sign-in test.
  * @property {string} signInPath The client area's sign-in page.
  * @property {string} [signInCodeCommand] Live: a command that prints the sign-in code emailed to SMOKE_SIGN_IN_EMAIL.
+ * @property {boolean} account The site has a customer account area (bookla-client-accounts): run the
+ *   account checks (the code screen, staying signed in, reschedule, the refund). Offline only.
  */
 
 /** The hand-written site's pages, checked at phone and desktop width. */
@@ -87,6 +89,8 @@ export function smokeEnv(env = process.env) {
     clientArea: generated || live ? env.SMOKE_CLIENT_AREA === "1" : true,
     signInPath: env.SMOKE_SIGN_IN_PATH || "account.html",
     signInCodeCommand: env.SMOKE_SIGN_IN_CODE_COMMAND || undefined,
+    // The hand-written site has the account pages too; offline they are always tested.
+    account: generated || live ? env.SMOKE_ACCOUNT === "1" : true,
   };
 }
 

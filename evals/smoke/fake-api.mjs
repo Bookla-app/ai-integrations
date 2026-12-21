@@ -22,7 +22,8 @@
 // with a ticket-volume discount does, it gives 10% off three or more tickets.
 //
 // Like the real API without the business's Booking Rules plugin, it answers reschedulingAllowed
-// and cancellationAllowed false by default, and the guest cancel still works.
+// and cancellationAllowed false by default, and the guest cancel still works. With the rules on,
+// a future confirmed booking may be moved and cancelled with `refundPercent` back (100 by default).
 //
 // Customer sign-in, as with the Client Login plugin on: an emailed 6-digit code (no email is sent;
 // GET /__fake/sign-in-code?email= gives the test the code), the token pair, refresh and sign-out,
@@ -30,7 +31,14 @@
 // the real API, guest checkout matches a customer's email exactly, and sign-in picks the oldest
 // customer whose email matches ignoring case: a guest booking is the signed-in customer's when its
 // email was written as on their first record. The customer routes take only the access token: the
-// key alone is a 401.
+// key alone is a 401. Like the real API, the customer's bookings carry their `accessToken`, whose
+// manage view has the flags; the customer's reschedule answers 403 when the rules do not allow it.
+// It is stricter than the real move, which does not check that the new time is free: the fake
+// answers 409, so a site that sends a time it did not fetch fails offline.
+//
+// Payments and refunds: a paid prepayment booking has a payment; cancelling it, by the customer or
+// the guest link, refunds price × refundPercent / 100 rounded down, as the real API does, when the
+// rules allow the cancel. The manage view of a cancelled paid booking has its `refund`.
 //
 //   node fake-api.mjs        listens on SMOKE_FAKE_API_PORT (default 4174)
 //   SMOKE_FAKE_BOOKING_RULES=1   answer the flags as with the Booking Rules plugin on
@@ -43,7 +51,13 @@
 //
 // GET /__fake/bookings lists the bookings it holds ({ id, startTime, status }, no tokens), so the
 // smoke test can check that it left nothing uncancelled. POST /__fake/bookings/{id}/expire makes a
-// pending booking failed, as the real API does when its payment deadline passes.
+// pending booking failed, as the real API does when its payment deadline passes, and
+// POST /__fake/bookings/{id}/paid pays a pending one at once.
+//
+// POST /__fake/settings changes the rules for the next requests: { bookingRules, refundPercent,
+// resendAfter, throttleNext }. A field left out goes back to its start value, so {} resets them.
+// resendAfter is the seconds between two codes for one email (60 by default, as the real limit);
+// throttleNext: N answers the next sign-in request 429 with Retry-After: N.
 
 import { randomBytes, randomUUID } from "node:crypto";
 import http from "node:http";
@@ -111,7 +125,7 @@ const VOLUME_TICKETS = 3;
 
 /**
  * Starts the fake API.
- * @param {{ port?: number, apiKey?: string, companyId?: string, bookingRules?: boolean, policy?: "instant" | "confirmation", returnUrl?: string, failedUrl?: string, cancelUrl?: string, clientLogin?: boolean }} [options]
+ * @param {{ port?: number, apiKey?: string, companyId?: string, bookingRules?: boolean, refundPercent?: number, resendAfter?: number, policy?: "instant" | "confirmation", returnUrl?: string, failedUrl?: string, cancelUrl?: string, clientLogin?: boolean }} [options]
  * @returns {Promise<{ url: string, close: () => Promise<void>, requests: object[], bookings: Map<string, object> }>}
  */
 export function startFakeApi({
@@ -119,6 +133,8 @@ export function startFakeApi({
   apiKey = FAKE_API_KEY,
   companyId = FAKE_COMPANY_ID,
   bookingRules = false,
+  refundPercent = 100,
+  resendAfter = 60,
   policy = "instant",
   returnUrl = "http://127.0.0.1:4173/success.html",
   failedUrl,
@@ -126,6 +142,11 @@ export function startFakeApi({
   clientLogin = true,
 } = {}) {
   const bookings = new Map(); // accessToken -> booking
+  const initial = { bookingRules, refundPercent, resendAfter, throttleNext: 0 };
+  /** The rules now: the start values, changed by POST /__fake/settings. */
+  let rules = { ...initial };
+  const transactions = []; // payments of paid bookings: { id, itemID, ownerID, amount, ... }
+  const refunds = []; // { id, transactionID, itemID, amount, ... }
   const clients = []; // the business's customer records, oldest first: { id, email, firstName, lastName, createdAt }
   const codes = new Map(); // normalised email -> { code, expiresAt, sentAt, tries }
   const sessions = new Map(); // access token -> customer ID
@@ -157,6 +178,49 @@ export function startFakeApi({
   };
   const requests = [];
   const policyOf = (def) => def.policy ?? (def.id === FAKE_SERVICES.fixed.id ? policy : "instant");
+  /** Confirms a paid booking, recording its payment as the provider's success does. */
+  const confirmPaid = (b) => {
+    b.status = "confirmed";
+    delete b.confirmAt;
+    const id = randomUUID();
+    Object.defineProperty(b, "transactionID", { value: id, enumerable: false, writable: true });
+    const def = defById(b.serviceID);
+    transactions.push({
+      id,
+      itemID: b.id,
+      itemIDs: [b.id],
+      itemType: "booking",
+      pluginNamespace: "",
+      providerType: "stripe",
+      purchaseName: def?.name ?? "Booking",
+      amount: b.price,
+      currency: b.currency,
+      taxRate: 21,
+      taxInclusive: true,
+      status: "paid_successfully",
+      createdAt: new Date().toISOString(),
+      ownerID: b.ownerID,
+    });
+  };
+  /** A pending paid booking whose provider has answered by now is confirmed. */
+  const settle = (b) => {
+    if (b.confirmAt && Date.now() >= b.confirmAt && b.status === "pending") confirmPaid(b);
+    return b;
+  };
+  /** Whether the business's rules let this booking be moved or cancelled with money back now. */
+  const open = (b) => rules.bookingRules && Date.parse(b.startTime) > Date.now() && b.status === "confirmed";
+  /** Cancels a booking, refunding a paid one as the real API does: price × percentage / 100, rounded down. */
+  const cancelBooking = (b, metaData) => {
+    const percent = open(b) ? rules.refundPercent : 0;
+    b.status = "cancelled";
+    if (metaData) b.metaData = { ...b.metaData, ...metaData };
+    const paid = transactions.find((t) => t.id === b.transactionID);
+    const amount = Math.floor((b.price * percent) / 100);
+    if (paid && b.bookingPolicy === "prepayment" && amount > 0) {
+      refunds.push({ id: randomUUID(), transactionID: paid.id, itemID: b.id, amount, reason: "requested_by_customer", status: "succeeded", createdAt: new Date().toISOString() });
+      if (amount >= paid.amount) paid.status = "refunded";
+    }
+  };
 
   // The services as the client API lists them. The fixed service with the instant policy comes first.
   const services = Object.values(FAKE_SERVICES).map((def) => ({
@@ -294,6 +358,25 @@ export function startFakeApi({
         delete booking.confirmAt;
       }
       return send(200, { id: booking.id, status: booking.status });
+    }
+    let paid;
+    if (req.method === "POST" && (paid = /^\/__fake\/bookings\/([^/]+)\/paid$/.exec(url.pathname))) {
+      const booking = [...bookings.values()].find((b) => b.id === paid[1]);
+      if (!booking) return fail(404, "not_found");
+      if (booking.status === "pending" && booking.paymentURL) confirmPaid(booking);
+      return send(200, { id: booking.id, status: booking.status });
+    }
+    if (req.method === "POST" && url.pathname === "/__fake/settings") {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      let asked;
+      try {
+        asked = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+      } catch {
+        return fail(400, "invalid_json", "The body is not JSON");
+      }
+      rules = { ...initial, ...Object.fromEntries(Object.entries(asked).filter(([k]) => k in initial)) };
+      return send(200, rules);
     }
     if (req.method === "GET" && url.pathname === "/__fake/sign-in-code") {
       const sent = codes.get(normal(url.searchParams.get("email") ?? ""));
@@ -478,7 +561,7 @@ export function startFakeApi({
         createdAt: new Date().toISOString(),
       };
       // The slot the booking holds (a stay's check-in time differs from it); not part of the answer.
-      Object.defineProperty(booking, "slotStart", { value: body.startTime, enumerable: false });
+      Object.defineProperty(booking, "slotStart", { value: body.startTime, enumerable: false, writable: true });
       Object.defineProperty(booking, "slotNights", { value: picked.nights ?? 0, enumerable: false });
       Object.defineProperty(booking, "ownerID", { value: customer.id, enumerable: false });
       bookings.set(accessToken, booking);
@@ -489,18 +572,25 @@ export function startFakeApi({
       if (!needKey()) return;
       if (m[1] !== companyId) return fail(403, "client_key_company_mismatch", "Another company");
       if (!clientLogin) return fail(403, "plugin_not_enabled", "Plugin is not enabled");
+      if (rules.throttleNext) {
+        // As the real per-IP and per-email limits answer.
+        res.setHeader("Retry-After", String(rules.throttleNext));
+        rules.throttleNext = 0;
+        return fail(429, "too_many_requests", "Too many requests");
+      }
       const email = String(body?.email ?? "").trim();
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail(400, "invalid_email", "Invalid email");
       const key = normal(email);
       if (m[2] === "request") {
         const last = codes.get(key);
+        const gap = rules.resendAfter * 1000;
         // One code per email per minute, as the real limits say.
-        if (last && Date.now() - last.sentAt < 60_000) {
-          res.setHeader("Retry-After", String(Math.ceil((last.sentAt + 60_000 - Date.now()) / 1000)));
+        if (last && Date.now() - last.sentAt < gap) {
+          res.setHeader("Retry-After", String(Math.ceil((last.sentAt + gap - Date.now()) / 1000)));
           return fail(429, "too_many_requests", "Too many requests");
         }
         codes.set(key, { code: String(Math.floor(Math.random() * 1e6)).padStart(6, "0"), sentAt: Date.now(), expiresAt: Date.now() + 600_000, tries: 0 });
-        return send(202, { sent: true, expiresIn: 600, resendAfter: 60 });
+        return send(202, { sent: true, expiresIn: 600, resendAfter: rules.resendAfter });
       }
       if (!/^\d{6}$/.test(String(body?.code ?? ""))) return fail(400, "invalid_code_format", "The code is 6 digits");
       const sent = codes.get(key);
@@ -527,12 +617,8 @@ export function startFakeApi({
       if (!clientId) return;
       const customer = clientById(clientId);
       const mine = [...bookings.values()].filter((b) => b.ownerID === clientId);
-      // As the real list does: the booking without its manage token or payment link.
-      const asListed = ({ accessToken: _t, paymentURL: _u, confirmAt: _c, ...b }) => b;
-      const settle = (b) => {
-        if (b.confirmAt && Date.now() >= b.confirmAt && b.status === "pending") b.status = "confirmed";
-        return b;
-      };
+      // As the real list does: the booking with its manage token, without its payment link.
+      const asListed = ({ paymentURL: _u, confirmAt: _c, ...b }) => b;
       if (req.method === "GET" && p === "/client/bookings") {
         // Like the real list: the latest start first, 10 a page by default (for `limit=0` too), at most
         // 100. The real list counts with the paged query, so only a first page holds the true `total`;
@@ -544,53 +630,100 @@ export function startFakeApi({
         const total = offset > 0 || limit === 0 ? 0 : all.length;
         return send(200, { total, limit, offset, bookings: all.slice(offset, offset + limit).map(asListed) });
       }
-      if ((m = /^\/client\/bookings\/([^/]+)(\/cancel)?$/.exec(p))) {
+      if ((m = /^\/client\/bookings\/([^/]+)(\/cancel|\/reschedule)?$/.exec(p))) {
         const booking = mine.find((b) => b.id === m[1]);
-        if (req.method === "GET" && !m[2]) return booking ? send(200, asListed(settle(booking))) : fail(500, "internal_error", "Failed to get client booking");
-        if (req.method === "POST" && m[2]) {
+        if (booking) settle(booking);
+        if (req.method === "GET" && !m[2]) return booking ? send(200, asListed(booking)) : fail(500, "internal_error", "Failed to get client booking");
+        if (req.method === "POST" && m[2] === "/cancel") {
           if (!booking) return fail(404, "booking_not_found", "Booking not found");
           // Like the real API, only a confirmed or pending booking can be cancelled.
           if (booking.status !== "confirmed" && booking.status !== "pending") return fail(409, "booking_already_cancelled", "Booking already cancelled");
-          booking.status = "cancelled";
-          if (body?.metaData) booking.metaData = { ...booking.metaData, ...body.metaData };
+          cancelBooking(booking, body?.metaData);
+          return send(200, asListed(booking));
+        }
+        if (req.method === "PATCH" && m[2] === "/reschedule") {
+          if (!booking) return fail(404, "booking_not_found", "Booking not found");
+          // Like the real API: the business's rules first, then the move, on the same resource.
+          if (!open(booking)) return fail(403, "access_denied", "Rescheduling is not allowed for this booking");
+          const def = defById(booking.serviceID);
+          const to = Date.parse(body?.startTime ?? "");
+          if (Number.isNaN(to) || def.type === "days") return fail(400, "start_time_is_invalid", "Start time is invalid");
+          // Stricter than the real move: the new time must be one the booking's times route offers.
+          const startTime = iso(to);
+          if (!freeSlots(def, booking.spots).some((s) => s.startTime === startTime)) return fail(409, "no_times_available", "No time available");
+          booking.startTime = startTime;
+          booking.endTime = iso(to + msOf(booking.duration));
+          booking.slotStart = startTime;
           return send(200, asListed(booking));
         }
       }
       if (req.method === "GET" && p === "/client/profile") {
         return send(200, { ...customer, externalUserID: customer.email, state: "active", metaData: {}, updatedAt: customer.createdAt });
       }
-      // The fake takes no real payments, so a customer has none and no refunds.
-      if (req.method === "GET" && p === "/client/payments") return send(200, { transactions: [], total: 0, limit: 100, offset: 0 });
-      if (req.method === "GET" && p === "/client/refunds") return send(200, { refunds: [] });
-      if (req.method === "GET" && /^\/client\/refunds\/[^/]+$/.test(p)) return fail(404, "refund_not_found", "Refund not found");
+      // A customer's payments are those of their paid bookings; their refunds, those of the payments.
+      mine.forEach(settle);
+      const myPayments = transactions.filter((t) => t.ownerID === clientId && (t.status === "paid_successfully" || t.status === "refunded"));
+      const shownPayment = ({ ownerID: _o, ...t }) => t;
+      const myRefunds = refunds.filter((r) => transactions.some((t) => t.id === r.transactionID && t.ownerID === clientId));
+      if (req.method === "GET" && p === "/client/payments") {
+        const newest = [...myPayments].reverse();
+        return send(200, { transactions: newest.slice(0, 100).map(shownPayment), total: newest.length, limit: 100, offset: 0 });
+      }
+      if (req.method === "GET" && (m = /^\/client\/payments\/([^/]+)$/.exec(p))) {
+        const one = myPayments.find((t) => t.id === m[1]);
+        return one ? send(200, shownPayment(one)) : fail(404, "transaction_not_found", "Transaction not found");
+      }
+      if (req.method === "GET" && p === "/client/refunds") return send(200, { refunds: [...myRefunds].reverse() });
+      if (req.method === "GET" && (m = /^\/client\/refunds\/([^/]+)$/.exec(p))) {
+        const one = myRefunds.find((r) => r.itemID === m[1]);
+        return one ? send(200, one) : fail(404, "refund_not_found", "Refund not found");
+      }
     }
-    if ((m = /^\/public\/companies\/([^/]+)\/bookings\/access\/([^/]+)(\/cancel)?$/.exec(p))) {
+    if ((m = /^\/public\/companies\/([^/]+)\/bookings\/access\/([^/]+)(\/cancel|\/dates|\/times)?$/.exec(p))) {
       if (!noCredential()) return;
       const booking = m[1] === companyId ? bookings.get(decodeURIComponent(m[2])) : undefined;
       if (!booking) return fail(500, "internal_error", "Internal server error");
-      if (booking.confirmAt && Date.now() >= booking.confirmAt && booking.status === "pending") booking.status = "confirmed";
+      settle(booking);
       const service = services.find((s) => s.id === booking.serviceID);
       if (req.method === "GET" && !m[3]) {
         // The flags come from the Booking Rules plugin, for future confirmed bookings only.
-        const open = bookingRules && Date.parse(booking.startTime) > Date.now() && booking.status === "confirmed";
+        const allowed = open(booking);
         const { accessToken: _token, paymentURL: _url, confirmAt: _at, paymentExpiresAt, ...shown } = booking;
         // Like the real API, the payment deadline is answered only while the booking is pending.
         if (booking.status === "pending" && paymentExpiresAt) shown.paymentExpiresAt = paymentExpiresAt;
+        // A cancelled paid booking has its refund, as the real manage view gives it.
+        const refund = booking.status === "cancelled" && booking.bookingPolicy === "prepayment" ? refunds.find((r) => r.itemID === booking.id) : undefined;
         return send(200, {
           ...shown,
-          reschedulingAllowed: open,
-          cancellationAllowed: open,
-          cancellationRefundPercentage: open ? 100 : 0,
+          reschedulingAllowed: allowed,
+          cancellationAllowed: allowed,
+          cancellationRefundPercentage: allowed ? rules.refundPercent : 0,
           service: { id: service.id, name: service.name, type: service.type, timeZone: TIME_ZONE, tickets: service.tickets },
           resource: service.resources[0],
           contactDetails: { email: "hello@example.com" },
           pluginData: {},
+          ...(refund ? { refund: { id: refund.id, amount: refund.amount, status: refund.status, createdAt: refund.createdAt } } : {}),
         });
       }
-      if (req.method === "POST" && m[3]) {
+      if (req.method === "GET" && (m[3] === "/dates" || m[3] === "/times")) {
+        // Free times for this booking: its service, resource, length and places, as the real route
+        // works them out. A stay (`days`) is not served by the fake.
+        const def = defById(booking.serviceID);
+        const from = url.searchParams.get("from");
+        const to = url.searchParams.get("to");
+        if (!from || !to || Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to))) return fail(400, "invalid_request", "from and to are required");
+        if (def.type === "days") return fail(404, "no_record_found", "No available times found");
+        const inWindow = freeSlots(def, booking.spots).filter((s) => Date.parse(s.startTime) >= Date.parse(from) && Date.parse(s.startTime) <= Date.parse(to));
+        if (m[3] === "/dates") return send(200, { timeZone: TIME_ZONE, dates: { [RESOURCE_ID]: [...new Set(inWindow.map((s) => localDate(Date.parse(s.startTime))))] } });
+        if (!inWindow.length) return fail(404, "no_record_found", "No available times found");
+        return send(200, {
+          timeZone: TIME_ZONE,
+          times: { [RESOURCE_ID]: inWindow.map((s) => ({ startTime: s.startTime, duration: booking.duration, price: { amount: booking.price, comparedAmount: booking.price, currency: "EUR" } })) },
+        });
+      }
+      if (req.method === "POST" && m[3] === "/cancel") {
         if (booking.status !== "confirmed" && booking.status !== "pending") return fail(409, "booking_already_cancelled", "Booking already cancelled");
-        booking.status = "cancelled";
-        if (body?.metaData) booking.metaData = { ...booking.metaData, ...body.metaData };
+        cancelBooking(booking, body?.metaData);
         return send(200, { id: booking.id, status: booking.status, price: booking.price, currency: booking.currency });
       }
     }

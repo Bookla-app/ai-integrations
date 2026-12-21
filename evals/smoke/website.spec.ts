@@ -9,10 +9,11 @@
 //     customer's own route, and signs out on the server.
 // The site marks its controls with data-testid attributes (evals/README.md, "Test hooks").
 
-import { type Locator, type Page, type Request } from "@playwright/test";
+import { type Request } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { createBooklaClient, dayRangeInZone } from "../../shared/assets/bookla-client.js";
 import { accessibilityProblems, expectAccessible, focusProblems, sidewaysScroll } from "./page-checks";
+import { BOOKLA_HOST, notChecked, textOf, toFake } from "./page-tools";
 import { signInCode } from "./site-tools.mjs";
 import { clientAreaService, smokeEnv } from "./smoke-env.mjs";
 import { serviceNameIn, serviceNamedBy, showsHourIn } from "./text-checks.mjs";
@@ -24,47 +25,10 @@ const api = createBooklaClient({
   companyId: env.companyId,
   ...(env.baseUrl ? { baseUrl: env.baseUrl } : {}),
 });
-const BOOKLA_HOST = /^(eu|us)\.bookla\.com$/;
-const fakeBase = env.baseUrl?.replace(/\/api\/v1$/, "");
-
-/** Offline, the site's calls to eu.bookla.com or us.bookla.com go to the fake API, as in the booking test. */
-async function toFake(page: Page): Promise<void> {
-  if (env.live) return;
-  await page.route(
-    (url) => BOOKLA_HOST.test(url.hostname),
-    async (route) => {
-      const url = new URL(route.request().url());
-      const response = await route.fetch({ url: `${fakeBase}${url.pathname}${url.search}` });
-      const headers = { ...response.headers() };
-      const body = await response.body();
-      for (const name of ["content-encoding", "content-length", "transfer-encoding"]) delete headers[name];
-      await route.fulfill({ status: response.status(), headers, body });
-    },
-  );
-}
-
-/**
- * An element's words, one line per text node. textContent runs the text of neighbouring elements
- * together ("Smoke test massage" then "Mon, 21 Dec" reads "massageMon"), so a name could not be
- * found whole in a card that shows more than the name.
- */
-function wordsIn(el: Element): string {
-  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  const parts: string[] = [];
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) parts.push(node.textContent ?? "");
-  return parts.join("\n");
-}
-const textOf = (target: Locator): Promise<string> => target.evaluate(wordsIn);
-
-/** A check that could not run: an annotation, and a line the list reporter prints. */
-function notChecked(note: string): void {
-  test.info().annotations.push({ type: "not checked", description: note });
-  console.warn(`SMOKE NOT CHECKED: ${note}`);
-}
 
 test("the services page lists the business's services by their Bookla names, each once, and no other", async ({ page }) => {
   test.skip(!env.servicesCheck, env.website ? "the hand-written page lists only BOOKLA_DEMO_SERVICE_ID's service" : "not a website: set SMOKE_SERVICES_PATH, SMOKE_PAGES or SMOKE_WEBSITE=1");
-  await toFake(page);
+  await toFake(page, env);
   const names = (await api.services.list()).map((s) => s.name);
   expect(names.length, "the company lists no services").toBeGreaterThan(0);
   await page.goto(env.servicesPath);
@@ -88,7 +52,7 @@ for (const path of env.pages) {
   for (const width of [375, 1280]) {
     test(`${path} at ${width} px: renders with no sideways scrolling and passes the basic accessibility check`, async ({ page }) => {
       test.skip(!env.website, "not a website: set SMOKE_PAGES, SMOKE_SERVICES_PATH or SMOKE_WEBSITE=1");
-      await toFake(page);
+      await toFake(page, env);
       const errors: string[] = [];
       page.on("pageerror", (err) => errors.push(err.message));
       await page.setViewportSize({ width, height: 900 });
@@ -126,7 +90,7 @@ test.describe("client area", () => {
       notChecked("live sign-in needs SMOKE_CLIENT_EMAIL (a test inbox) and SMOKE_SIGN_IN_CODE_COMMAND (prints the code emailed to it)");
       test.skip();
     }
-    await toFake(page);
+    await toFake(page, env);
     const requests: Request[] = [];
     page.on("request", (r) => requests.push(r));
     const logouts: number[] = [];

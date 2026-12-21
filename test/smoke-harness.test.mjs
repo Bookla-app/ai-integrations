@@ -11,6 +11,7 @@ import { bookAndCancel } from "../evals/smoke/live-client.mjs";
 import { BUILT_IN_SITE, createSiteServer } from "../evals/smoke/serve.mjs";
 import { clientAreaService, smokeEnv, smokeService } from "../evals/smoke/smoke-env.mjs";
 import { cancelConfirmText } from "../evals/smoke/site/cancel-text.js";
+import { moneyIn } from "../evals/smoke/text-checks.mjs";
 import { formatMoney } from "../shared/assets/bookla-client.js";
 
 const SERVICE_ID = "00000000-0000-4000-8000-000000000010";
@@ -542,7 +543,7 @@ test("customer routes: a guest booking with the email of the customer's record i
     const list = await asCustomer(fake, "/client/bookings", tokens.accessToken);
     assert.equal(list.status, 200);
     assert.deepEqual([list.body.total, list.body.bookings.map((b) => b.id)], [1, [mine.id]]);
-    assert.equal(list.body.bookings[0].accessToken, undefined);
+    assert.equal(list.body.bookings[0].accessToken, mine.accessToken, "like the real list, each booking carries its manage token");
     assert.equal((await asCustomer(fake, `/client/bookings/${mine.id}`, tokens.accessToken)).body.serviceID, s.id);
     const profile = await asCustomer(fake, "/client/profile", tokens.accessToken);
     assert.deepEqual([profile.body.email, profile.body.firstName], ["Jane.Doe@Example.com", "Jane"]);
@@ -708,4 +709,130 @@ test("customer list: the latest start first, 10 a page by default, at most 100, 
   } finally {
     await fake.close();
   }
+});
+
+const fakeRoot = (fake) => fake.url.replace(/\/api\/v1$/, "");
+const settings = (fake, body) => fetch(`${fakeRoot(fake)}/__fake/settings`, { method: "POST", body: JSON.stringify(body) }).then((r) => r.json());
+const manageView = (fake, b, rest = "") => fetch(`${fake.url}/public/companies/${FAKE_COMPANY_ID}/bookings/access/${encodeURIComponent(b.accessToken)}${rest}`);
+
+test("settings: resendAfter is the gap between codes, throttleNext answers one 429 with its seconds, and {} puts the start values back", async () => {
+  const fake = await startFakeApi();
+  try {
+    const request = (email) => fetch(`${fake.url}/companies/${FAKE_COMPANY_ID}/plugins/clientlogin/client/otp/request`, { method: "POST", headers: json, body: JSON.stringify({ email }) });
+    assert.deepEqual(await settings(fake, { resendAfter: 1, nonsense: true }), { bookingRules: false, refundPercent: 100, resendAfter: 1, throttleNext: 0 });
+    const first = await request("gap@example.com");
+    assert.deepEqual([first.status, (await first.json()).resendAfter], [202, 1]);
+    const again = await request("gap@example.com");
+    assert.deepEqual([again.status, again.headers.get("retry-after")], [429, "1"]);
+    await new Promise((r) => setTimeout(r, 1100));
+    assert.equal((await request("gap@example.com")).status, 202, "a new code after resendAfter");
+
+    await settings(fake, { throttleNext: 7 });
+    const throttled = await request("other@example.com");
+    assert.deepEqual([throttled.status, throttled.headers.get("retry-after")], [429, "7"]);
+    assert.equal((await request("other@example.com")).status, 202, "only the next request is refused");
+    assert.deepEqual(await settings(fake, {}), { bookingRules: false, refundPercent: 100, resendAfter: 60, throttleNext: 0 });
+  } finally {
+    await fake.close();
+  }
+});
+
+test("reschedule: 403 without the rules; with them, the booking's own times, an offered time only, and the move", async () => {
+  const fake = await startFakeApi();
+  try {
+    const s = FAKE_SERVICES.fixed;
+    const slots = Object.values((await timesOf(fake, s, {})).body.times)[0];
+    const booked = (await book(fake, s, { startTime: slots[0].startTime, spots: 1, client: { email: "move@example.com" } })).body;
+    const tokens = await signIn(fake, "move@example.com");
+    const move = (startTime) => asCustomer(fake, `/client/bookings/${booked.id}/reschedule`, tokens.accessToken, { method: "PATCH", body: JSON.stringify({ startTime }) });
+    assert.equal((await manageView(fake, booked).then((r) => r.json())).reschedulingAllowed, false);
+    assert.deepEqual([(await move(slots[1].startTime)).status, (await move(slots[1].startTime)).body.code], [403, "access_denied"]);
+
+    await settings(fake, { bookingRules: true });
+    assert.equal((await manageView(fake, booked).then((r) => r.json())).reschedulingAllowed, true);
+    // The booking's own times: its service and length, without the time it holds.
+    const window = `?from=${encodeURIComponent("2000-01-01T00:00:00Z")}&to=${encodeURIComponent("2100-01-01T00:00:00Z")}`;
+    const times = await manageView(fake, booked, `/times${window}`).then((r) => r.json());
+    const offered = Object.values(times.times)[0].map((t) => t.startTime);
+    assert.ok(!offered.includes(booked.startTime) && offered.includes(slots[1].startTime));
+    assert.ok(Object.values(times.times)[0].every((t) => t.duration === booked.duration && t.price.amount === booked.price));
+    const dates = await manageView(fake, booked, `/dates${window}`).then((r) => r.json());
+    assert.ok(Object.values(dates.dates)[0].length >= 1);
+    assert.equal((await manageView(fake, booked, "/times").then((r) => r.status)), 400, "from and to are required");
+    // Stricter than the real move: a time the times route does not offer is refused.
+    assert.equal((await move(booked.startTime)).status, 409);
+    assert.equal((await move("not a time")).status, 400);
+    const moved = await move(slots[1].startTime);
+    assert.deepEqual([moved.status, moved.body.startTime], [200, slots[1].startTime]);
+    assert.equal((await asCustomer(fake, `/client/bookings/${booked.id}`, tokens.accessToken)).body.startTime, slots[1].startTime);
+    // The old time is free again; the new one is held.
+    const after = Object.values((await timesOf(fake, s, {})).body.times)[0].map((t) => t.startTime);
+    assert.ok(after.includes(slots[0].startTime) && !after.includes(slots[1].startTime));
+    assert.equal((await asCustomer(fake, `/client/bookings/00000000-0000-4000-8000-000000000099/reschedule`, tokens.accessToken, { method: "PATCH", body: "{}" })).status, 404);
+    await fetch(`${fake.url}/public/companies/${FAKE_COMPANY_ID}/bookings/access/${encodeURIComponent(booked.accessToken)}/cancel`, { method: "POST", body: "{}" });
+  } finally {
+    await fake.close();
+  }
+});
+
+test("refunds: a paid booking cancelled with the rules gives back price × percent / 100 rounded down; payments, refunds and the manage view show it", async () => {
+  const fake = await startFakeApi({ bookingRules: true, refundPercent: 33 });
+  try {
+    const s = FAKE_SERVICES.prepayment;
+    const slots = Object.values((await timesOf(fake, s, {})).body.times)[0];
+    const paid = (await book(fake, s, { startTime: slots[0].startTime, spots: 1, client: { email: "paid@example.com" } })).body;
+    const unpaid = (await book(fake, s, { startTime: slots[1].startTime, spots: 1, client: { email: "paid@example.com" } })).body;
+    assert.equal((await fetch(`${fakeRoot(fake)}/__fake/bookings/${paid.id}/paid`, { method: "POST" }).then((r) => r.json())).status, "confirmed");
+    const tokens = await signIn(fake, "paid@example.com");
+    const payments = (await asCustomer(fake, "/client/payments", tokens.accessToken)).body;
+    assert.deepEqual([payments.total, payments.transactions[0].itemID, payments.transactions[0].amount, payments.transactions[0].status], [1, paid.id, 4000, "paid_successfully"]);
+    assert.equal(payments.transactions[0].ownerID, undefined);
+    assert.equal((await asCustomer(fake, `/client/payments/${payments.transactions[0].id}`, tokens.accessToken)).body.itemID, paid.id);
+    assert.equal((await asCustomer(fake, `/client/refunds/${paid.id}`, tokens.accessToken)).status, 404);
+    const view = await manageView(fake, paid).then((r) => r.json());
+    assert.deepEqual([view.cancellationAllowed, view.cancellationRefundPercentage, view.refund], [true, 33, undefined]);
+
+    assert.equal((await asCustomer(fake, `/client/bookings/${paid.id}/cancel`, tokens.accessToken, { method: "POST", body: "{}" })).status, 200);
+    const refund = (await asCustomer(fake, `/client/refunds/${paid.id}`, tokens.accessToken)).body;
+    assert.deepEqual([refund.amount, refund.status, refund.transactionID], [1320, "succeeded", payments.transactions[0].id], "4000 × 33 / 100 = 1320");
+    assert.deepEqual((await asCustomer(fake, "/client/refunds", tokens.accessToken)).body.refunds.map((r) => r.itemID), [paid.id]);
+    assert.deepEqual((await manageView(fake, paid).then((r) => r.json())).refund, { id: refund.id, amount: 1320, status: "succeeded", createdAt: refund.createdAt });
+    // An unpaid (pending) booking gives nothing back.
+    await asCustomer(fake, `/client/bookings/${unpaid.id}/cancel`, tokens.accessToken, { method: "POST", body: "{}" });
+    assert.equal((await asCustomer(fake, `/client/refunds/${unpaid.id}`, tokens.accessToken)).status, 404);
+    // Without the rules, a paid booking is cancelled with nothing back; someone else sees none of it.
+    await settings(fake, { bookingRules: false });
+    const second = (await book(fake, s, { startTime: slots[2].startTime, spots: 1, client: { email: "paid@example.com" } })).body;
+    await fetch(`${fakeRoot(fake)}/__fake/bookings/${second.id}/paid`, { method: "POST" });
+    assert.equal((await manageView(fake, second).then((r) => r.json())).cancellationRefundPercentage, 0);
+    await fetch(`${fake.url}/public/companies/${FAKE_COMPANY_ID}/bookings/access/${encodeURIComponent(second.accessToken)}/cancel`, { method: "POST", body: "{}" });
+    assert.equal((await asCustomer(fake, `/client/refunds/${second.id}`, tokens.accessToken)).status, 404);
+    const other = await signIn(fake, "someone-else@example.com");
+    assert.deepEqual([(await asCustomer(fake, "/client/payments", other.accessToken)).body.total, (await asCustomer(fake, "/client/refunds", other.accessToken)).body.refunds], [0, []]);
+    // A full refund marks the payment refunded.
+    await settings(fake, { bookingRules: true, refundPercent: 100 });
+    const third = (await book(fake, s, { startTime: slots[3].startTime, spots: 1, client: { email: "paid@example.com" } })).body;
+    await fetch(`${fakeRoot(fake)}/__fake/bookings/${third.id}/paid`, { method: "POST" });
+    await asCustomer(fake, `/client/bookings/${third.id}/cancel`, tokens.accessToken, { method: "POST", body: "{}" });
+    const statuses = (await asCustomer(fake, "/client/payments", tokens.accessToken)).body.transactions.map((t) => [t.itemID, t.status]);
+    assert.deepEqual(statuses.find(([id]) => id === third.id), [third.id, "refunded"]);
+  } finally {
+    await fake.close();
+  }
+});
+
+test("moneyIn: amounts next to the currency's sign or code, in hundredths; percentages, dates and times are not money", () => {
+  assert.deepEqual(moneyIn("Cancel this booking? You'll get €20.00 back (50%)."), [2000]);
+  assert.deepEqual(moneyIn("€ 20, 20,00 €, EUR 1,234.50, 1.234,50 EUR, €20.5"), [2000, 2000, 123450, 123450, 2050]);
+  assert.deepEqual(moneyIn("Refund of €40.00 is being processed, 16 June 10:00"), [4000]);
+  assert.deepEqual(moneyIn("You won't get a refund. 50% of 40"), []);
+  assert.deepEqual(moneyIn("$12.00 and €3", "USD"), [1200]);
+  assert.deepEqual(moneyIn("€0.00"), [0]);
+});
+
+test("smokeEnv: the account checks run on the hand-written site offline, and elsewhere only when asked", () => {
+  assert.equal(smokeEnv({}).account, true);
+  assert.equal(smokeEnv({ SMOKE_SITE_DIR: "/tmp/site" }).account, false);
+  assert.equal(smokeEnv({ SMOKE_SITE_DIR: "/tmp/site", SMOKE_ACCOUNT: "1" }).account, true);
+  assert.equal(smokeEnv({ BOOKLA_DEMO_API_KEY: "k", BOOKLA_DEMO_COMPANY_ID: "c" }).account, false);
 });
