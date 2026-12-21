@@ -123,7 +123,8 @@ test("the dark example sets every surface, as the reference tells a dark site to
   const dark = codeBlocks(reference).map(optionsOf).flat().find((o) => o.theme?.colors?.background === "#0b1220");
   assert.ok(dark, "the dark example");
   const set = new Set(optionPaths(dark.theme.colors).map((p) => `theme.colors.${p}`));
-  const surfaces = [...known].filter((p) => p.startsWith("theme.colors.") && /\.(background|text|secondaryText|border)$/.test(p));
+  // colors.border stays none: the widget draws it twice (widget-options.md).
+  const surfaces = [...known].filter((p) => p.startsWith("theme.colors.") && p !== "theme.colors.border" && /\.(background|text|secondaryText|border)$/.test(p));
   assert.deepEqual(surfaces.filter((p) => !set.has(p)), []);
 });
 

@@ -98,7 +98,7 @@ Pass only what changes; the rest keeps its default. Colours are CSS values as st
 | `colors.background` | `#ffffff` | The widget's background |
 | `colors.text` | `#111827` | Titles and main text |
 | `colors.secondaryText` | `#6b7280` | Descriptions, labels, muted text |
-| `colors.border` | `none` | The widget's outer border |
+| `colors.border` | `none` | **Leave it at `none`.** The widget draws it twice: around the widget, and again around the booking steps inside it, which have no padding, so the calendar, times and buttons touch that inner line. Some parts also read it as a bare colour (`1px solid <value>`), which a shorthand breaks. Card borders go in `item` and `list`. |
 | `colors.error` | `#ef4444` | Errors |
 | `colors.success` | `#22c55e` | Success marks |
 | `colors.button.normal.background` | `#000000` | **Primary button** (Continue, Book) |
@@ -122,7 +122,7 @@ Pass only what changes; the rest keeps its default. Colours are CSS values as st
 | `colors.form.normal.background` / `.text` / `.border` | `#ffffff` / `#111827` / `1px solid #e5e7eb` | Inputs: details, code, add-ons, terms |
 | `colors.form.error.background` / `.text` / `.border` | `#ffffff` / `#111827` / `1px solid #ef4444` | Inputs with an error |
 
-Every surface defaults to white. **On a dark site set every `background`, `text`, `secondaryText` and `border` in the table**, the `hover` and `disabled` states too; one left out shows a white box, often with light text on it.
+Every surface defaults to white. **On a dark site set every `background`, `text`, `secondaryText` and `border` in the table** (except `colors.border`, which stays `none`), the `hover` and `disabled` states too; one left out shows a white box, often with light text on it.
 
 ### Spacing
 
@@ -219,7 +219,6 @@ BookingWidgetStandalone.initBookingWidget(document.getElementById("bookla-bookin
       background: "#fdf6ec",
       text: "#1f2937",
       secondaryText: "#6b7280",
-      border: "1px solid #eaddc8",
       button: {
         normal: { background: "#0f766e", text: "#ffffff", border: "none" },
         hover: { background: "#115e59", text: "#ffffff", border: "none" },
@@ -258,7 +257,6 @@ BookingWidgetStandalone.initBookingWidget(document.getElementById("bookla-bookin
       background: "#0b1220",
       text: "#e5e7eb",
       secondaryText: "#94a3b8",
-      border: "1px solid #1e293b",
       error: "#f87171",
       success: "#4ade80",
       button: {

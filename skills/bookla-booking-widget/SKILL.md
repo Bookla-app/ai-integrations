@@ -37,7 +37,7 @@ The widget needs the **region** (`EU` or `US`, in capitals), the **company ID** 
 
 - **A project** (a folder with HTML pages, a theme or a framework): read the pages and the stylesheets. The widget goes where the user said, or on the booking page; ask if neither is clear. One container per widget, inside the page's content column.
 - **A site builder**: read `references/site-builders.md` now, and follow the builder's section. Webflow and Framer have Bookla's own app and plugin instead of this script.
-- **A booking button**: a link or button in the site's own style that goes to the page with the widget (`/book`, or `#book` on the same page with `id="book"` on the container). The widget itself has no pop-up mode.
+- **A booking button**: a link or button in the site's own style that goes to the page with the widget (`/book`, or `#bookla-booking-widget` on the same page; keep the container's `id`, which the init code looks up). The widget itself has no pop-up mode.
 
 ### 3. Read the site's design and map it to the theme
 
@@ -50,7 +50,7 @@ Read the site's CSS (custom properties in `:root`, `body`, headings, buttons, li
 | Primary button: background, text, border | `colors.button.normal.*`; its hover rule to `.hover.*`; a lighter or greyed version to `.disabled.*` |
 | Secondary or outline button | `colors.secondaryButton.*`, `colors.iconButton.*` |
 | Brand or accent colour | `colors.item.selected.background` (the chosen day and time), with readable `text` on it |
-| Cards and their borders | `colors.item.normal.*`, `colors.list.*`, `colors.border` |
+| Cards and their borders | `colors.item.normal.*`, `colors.list.*`; leave `colors.border` at `none` (the reference says why) |
 | Inputs | `colors.form.normal.*` |
 | Font stack (one the site already loads) | `typography.fontFamily`; base and heading sizes to `fontSize.base`, `.large` |
 | Corner radius of cards and buttons | `spacing.borderRadius`, `spacing.item.borderRadius`, `spacing.button.borderRadius` |
