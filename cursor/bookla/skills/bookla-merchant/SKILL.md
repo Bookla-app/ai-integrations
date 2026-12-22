@@ -44,7 +44,7 @@ The `bookla` MCP server connects the agent to the user's Bookla merchant account
 
 ### Email notifications
 
-- See what goes out: `list_email_templates` (sent when a booking, membership or gift card changes) and `list_email_reminders` (sent before or after a booking, or before a membership ends). Read the full text with the matching get tool.
+- See what goes out: `list_email_templates` (sent when a booking is made, changed or cancelled, or a membership or gift card is bought) and `list_email_reminders` (sent before or after a booking, or before a membership ends). Read the full text with the matching get tool.
 - Create: check the list for a similar email first. Show the user the subject, the text and who gets it, then call `create_email_template` or `create_email_reminder`. It is saved switched off. Switch it on with the matching update tool (`is_active: true`) only after a yes: a reminder also applies to bookings that exist already and can send within minutes.
 - Change the text: read it with the get tool, edit it, and send the whole new text.
 - Pass on any warning in the answer, and fix it before you switch the email on.
