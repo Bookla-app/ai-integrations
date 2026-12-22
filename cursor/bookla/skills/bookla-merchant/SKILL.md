@@ -1,6 +1,6 @@
 ---
 name: bookla-merchant
-description: Work with a Bookla merchant account through the Bookla MCP server - bookings, availability, schedules, services, resources, clients, pricing, gift cards, subscriptions, payments and reports. Use when the user asks about their Bookla business data or wants to change it.
+description: Work with a Bookla merchant account through the Bookla MCP server - bookings, availability, schedules, services, resources, clients, pricing, gift cards, subscriptions, email notifications, payments and reports. Use when the user asks about their Bookla business data or wants to change it.
 ---
 
 # Bookla merchant
@@ -41,6 +41,14 @@ The `bookla` MCP server connects the agent to the user's Bookla merchant account
 - Bookings in a period: `get_bookings` with a date range.
 - Money: `get_payments`, `list_refunds`, and `get_monthly_report` for the monthly accounting report.
 - Who changed what: `get_activity`.
+
+### Email notifications
+
+- See what goes out: `list_email_templates` (sent when a booking, membership or gift card changes) and `list_email_reminders` (sent before or after a booking, or before a membership ends). Read the full text with the matching get tool.
+- Create: check the list for a similar email first. Show the user the subject, the text and who gets it, then call `create_email_template` or `create_email_reminder`. It is saved switched off. Switch it on with the matching update tool (`is_active: true`) only after a yes.
+- Change the text: read it with the get tool, edit it, and send the whole new text.
+- Pass on any warning in the answer, and fix it before you switch the email on.
+- The customer sign-in email can't be changed here, and the sender address is set up in the Bookla dashboard.
 
 ### Website keys
 
