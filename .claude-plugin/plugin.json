@@ -1,0 +1,20 @@
+{
+  "name": "bookla",
+  "version": "0.1.0",
+  "description": "Bookla skills: add online booking to a website, embed the ready-made booking widget, build a booking website, add customer accounts, sell memberships and gift cards, and set up a business in Bookla. Also connects the Bookla merchant MCP server.",
+  "author": {
+    "name": "Bookla",
+    "email": "support@bookla.com",
+    "url": "https://bookla.com"
+  },
+  "homepage": "https://docs.bookla.com/docs/ai-skills",
+  "repository": "https://github.com/Bookla-app/ai-integrations",
+  "license": "MIT",
+  "keywords": ["bookla", "booking", "appointments", "reservations", "scheduling", "website"],
+  "mcpServers": {
+    "bookla": {
+      "type": "http",
+      "url": "https://mcp.bookla.com/mcp"
+    }
+  }
+}

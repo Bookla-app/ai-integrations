@@ -1,0 +1,38 @@
+name: Release skills
+
+# Push a tag skills-v<version> (the version in skills.manifest.json, both plugin manifests and a dated
+# CHANGELOG.md section) to publish a GitHub release with one ZIP per skill.
+on:
+  push:
+    tags: ["skills-v*"]
+
+permissions:
+  contents: write
+
+concurrency: release-skills
+
+jobs:
+  release:
+    name: Check, package and publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build, lint, types, tests, shared copies
+        run: npm run check
+      - name: The plugin and marketplace manifests pass claude plugin validate
+        run: npx -y @anthropic-ai/claude-code@2.1.346 plugin validate --strict .
+      - name: One ZIP per skill; the tag, the versions and the changelog agree
+        run: node scripts/package-skills.mjs --tag "$GITHUB_REF_NAME" --out dist --notes-file "$RUNNER_TEMP/notes.md"
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" dist/*.zip
+          --verify-tag
+          --title "Bookla skills ${GITHUB_REF_NAME#skills-v}"
+          --notes-file "$RUNNER_TEMP/notes.md"

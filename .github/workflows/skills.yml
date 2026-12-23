@@ -1,0 +1,109 @@
+name: Skills
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # Mondays: the public API spec or the demo company may have changed under us.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Build, lint, types, tests, shared copies, plugin manifests, ZIPs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Skill copies match shared/ (edit shared/, then run node scripts/build-skills.mjs)
+        run: node scripts/build-skills.mjs --check
+      - name: Skill frontmatter and content lint
+        run: node scripts/lint-skills.mjs
+      - run: npm run typecheck
+      - run: npm test
+      - name: bookla-merchant copies match
+        run: bash scripts/check-shared.sh
+      - name: The plugin and marketplace manifests pass claude plugin validate
+        run: npx -y @anthropic-ai/claude-code@2.1.346 plugin validate --strict .
+      - name: One ZIP per skill, with the skill folder at the top
+        run: node scripts/package-skills.mjs --out "$RUNNER_TEMP/zips"
+
+  endpoints:
+    name: Endpoints exist in the public OpenAPI spec
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node scripts/check-endpoints.mjs
+
+  smoke:
+    name: Booking smoke test (fake API)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: evals/smoke
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: evals/smoke/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium --only-shell
+      - run: npx playwright test
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: smoke-fake-report
+          path: |
+            evals/smoke/playwright-report
+            evals/smoke/test-results
+          retention-days: 7
+
+  smoke-live:
+    name: Booking smoke test (demo company)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    concurrency: demo-company
+    env:
+      BOOKLA_DEMO_REGION: ${{ secrets.BOOKLA_DEMO_REGION }}
+      BOOKLA_DEMO_COMPANY_ID: ${{ secrets.BOOKLA_DEMO_COMPANY_ID }}
+      BOOKLA_DEMO_API_KEY: ${{ secrets.BOOKLA_DEMO_API_KEY }}
+    defaults:
+      run:
+        working-directory: evals/smoke
+    steps:
+      - name: Demo company secrets are set
+        run: |
+          if [ -z "$BOOKLA_DEMO_REGION" ] || [ -z "$BOOKLA_DEMO_COMPANY_ID" ] || [ -z "$BOOKLA_DEMO_API_KEY" ]; then
+            echo "::error::Set the BOOKLA_DEMO_REGION, BOOKLA_DEMO_COMPANY_ID and BOOKLA_DEMO_API_KEY secrets."
+            exit 1
+          fi
+        working-directory: .
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: evals/smoke/package-lock.json
+      - run: npm ci
+      - name: The copy-in client books and cancels from Node
+        run: node live-client.mjs
+      - run: npx playwright install --with-deps chromium --only-shell
+      # No report upload here: the repository is public, and a trace would hold the demo key.
+      - name: The hand-written page books and cancels in a browser
+        run: npx playwright test

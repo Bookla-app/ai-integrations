@@ -1,0 +1,19 @@
+{
+  "name": "bookla-skills-smoke",
+  "private": true,
+  "type": "module",
+  "description": "Booking smoke test for sites built with the Bookla skills",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "playwright test",
+    "live": "node live-client.mjs",
+    "fake-api": "node fake-api.mjs",
+    "serve": "node serve.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "axe-core": "4.14.1"
+  }
+}

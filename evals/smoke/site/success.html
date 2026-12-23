@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Your booking</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <!-- The return page of the hand-written smoke-test site, for every payment return address
+         (?result=success, failed or cancelled). It checks the booking itself: anyone can open it. -->
+    <main>
+      <h1 id="title" tabindex="-1">Checking your booking…</h1>
+      <p id="error" role="alert" hidden></p>
+      <section id="done" aria-live="polite" data-testid="confirmation" hidden>
+        <p>Status: <strong data-testid="status" id="status"></strong></p>
+        <p id="message"></p>
+        <p><a id="try-again" data-testid="try-again" hidden>Try again</a></p>
+        <p id="when"></p>
+        <p><a id="manage-link" data-testid="manage-link" href="#" hidden>Manage or cancel this booking</a></p>
+      </section>
+      <p><a href="./">Book another time</a></p>
+    </main>
+    <script type="module" src="./success.js"></script>
+  </body>
+</html>

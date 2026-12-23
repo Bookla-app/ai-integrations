@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Book a time</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <!--
+      A hand-written booking page for the smoke test. It is not a skill's output: it proves the
+      harness and the copy-in client on every service type, a code and a payment, offline.
+      The data-testid attributes are the contract the smoke test drives (evals/README.md).
+    -->
+    <main>
+      <h1>Book a time</h1>
+      <p id="error" role="alert" data-testid="error" hidden></p>
+      <div aria-live="polite" id="live" class="visually-hidden"></div>
+
+      <section id="step-service" aria-labelledby="h-service">
+        <h2 id="h-service" tabindex="-1">1. Choose a service</h2>
+        <p id="services-loading">Loading services…</p>
+        <div id="services" class="choices"></div>
+      </section>
+
+      <section id="step-choices" aria-labelledby="h-choices" hidden>
+        <h2 id="h-choices" tabindex="-1">Your choice</h2>
+        <div id="choices" class="choices"></div>
+      </section>
+
+      <section id="step-date" aria-labelledby="h-date" hidden>
+        <h2 id="h-date" tabindex="-1">2. Choose a day</h2>
+        <div id="dates" class="choices"></div>
+      </section>
+
+      <section id="step-time" aria-labelledby="h-time" hidden>
+        <h2 id="h-time" tabindex="-1">3. Choose a time</h2>
+        <p id="time-zone-note"></p>
+        <div id="times" class="choices"></div>
+      </section>
+
+      <section id="step-details" aria-labelledby="h-details" hidden>
+        <h2 id="h-details" tabindex="-1">4. Your details</h2>
+        <p id="summary"></p>
+        <form id="details" novalidate>
+          <label for="email">Email (required)</label>
+          <input id="email" name="email" type="email" autocomplete="email" required data-testid="email" />
+          <label for="first-name">First name</label>
+          <input id="first-name" name="firstName" autocomplete="given-name" maxlength="50" />
+          <label for="last-name">Last name</label>
+          <input id="last-name" name="lastName" autocomplete="family-name" maxlength="50" />
+          <label for="code">Promo code, gift card or membership code</label>
+          <span class="code-row">
+            <input id="code" data-testid="code" autocomplete="off" />
+            <button type="button" id="code-apply" data-testid="code-apply">Apply</button>
+          </span>
+          <p id="code-error" data-testid="code-error" hidden>This code can't be used for this booking.</p>
+          <p id="price-line">Price: <s id="price-before"></s> <strong id="price" data-testid="price"></strong></p>
+          <button type="submit" data-testid="book">Book</button>
+        </form>
+      </section>
+
+      <section id="step-done" aria-labelledby="h-done" hidden data-testid="confirmation">
+        <h2 id="h-done" tabindex="-1">Booking received</h2>
+        <p>Status: <strong data-testid="status" id="status"></strong></p>
+        <p id="when"></p>
+        <p id="paid"></p>
+        <p><a id="manage-link" data-testid="manage-link" href="#">Manage or cancel this booking</a></p>
+      </section>
+    </main>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

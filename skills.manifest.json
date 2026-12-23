@@ -1,0 +1,63 @@
+{
+  "version": "0.1.0",
+  "skills": {
+    "bookla-booking-flow": {
+      "references": [
+        "api-basics.md",
+        "services-and-availability.md",
+        "bookings.md",
+        "payment-return.md",
+        "guest-manage-booking.md",
+        "codes.md",
+        "addons.md",
+        "ux-rules.md"
+      ],
+      "assets": ["bookla-client.ts", "bookla-client.js"]
+    },
+    "bookla-booking-website": {
+      "references": [
+        "api-basics.md",
+        "services-and-availability.md",
+        "bookings.md",
+        "payment-return.md",
+        "guest-manage-booking.md",
+        "codes.md",
+        "addons.md",
+        "client-login.md",
+        "client-area.md",
+        "ux-rules.md"
+      ],
+      "assets": ["bookla-client.ts", "bookla-client.js"]
+    },
+    "bookla-booking-widget": {
+      "references": ["api-basics.md"]
+    },
+    "bookla-setup-business": {
+      "references": ["api-basics.md"]
+    },
+    "bookla-client-accounts": {
+      "references": [
+        "api-basics.md",
+        "client-login.md",
+        "client-area.md",
+        "bookings.md",
+        "guest-manage-booking.md",
+        "ux-rules.md"
+      ],
+      "assets": ["bookla-client.ts", "bookla-client.js"]
+    },
+    "bookla-memberships-gift-cards": {
+      "references": [
+        "api-basics.md",
+        "memberships.md",
+        "gift-cards.md",
+        "codes.md",
+        "payment-return.md",
+        "client-login.md",
+        "addons.md",
+        "ux-rules.md"
+      ],
+      "assets": ["bookla-client.ts", "bookla-client.js"]
+    }
+  }
+}
